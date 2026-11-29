@@ -1,11 +1,11 @@
-        ip_fix               applied            WS2_32.dll+128F0             writes 0/0, hooks 3/3, searches 0, misses 0, ambiguous 0
-        xigncode_fix         applied            kernel32.dll+F8AC            writes 0/0, hooks 2/2, searches 0, misses 0, ambiguous 0
-        camera_fix           applied            USER32.dll+4A630             writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
+        ip_fix               applied            WS2_32.dll+12930             writes 0/0, hooks 3/3, searches 0, misses 0, ambiguous 0
+        xigncode_fix         applied            kernel32.dll+F8E4            writes 0/0, hooks 2/2, searches 0, misses 0, ambiguous 0
+        camera_fix           applied            USER32.dll+4A670             writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
         shader_fix           applied            d3dx9_38.dll+6650            writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
         fullscreen_fix       waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
-        chat_log_fix         applied            kernel32.dll+D5E4            writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
-        stack_fix            applied            kernel32.dll+CF0C            writes 0/0, hooks 4/4, searches 0, misses 0, ambiguous 0
-        crash_log            applied            kernelbase.dll+65BC0         writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
+        chat_log_fix         applied            kernel32.dll+D604            writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
+        stack_fix            applied            kernel32.dll+CF2C            writes 0/0, hooks 4/4, searches 0, misses 0, ambiguous 0
+        crash_log            applied            kernelbase.dll+66080         writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
         reserve_fix          applied            ntdll.dll+EEE0               writes 0/0, hooks 2/2, searches 0, misses 0, ambiguous 0
         light_rect_fix       waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         general_pass_light_fix waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
@@ -21,7 +21,7 @@
         plain_system_cfg     waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         affinity_fix         not_applicable     -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         fullscreen_fix       applied            CrySystem.dll+48A6C          writes 2/2, hooks 0/0, searches 2, misses 0, ambiguous 0
-        chat_log_fix         applied            kernel32.dll+D5E4            writes 0/0, hooks 2/2, searches 0, misses 0, ambiguous 0
+        chat_log_fix         applied            kernel32.dll+D604            writes 0/0, hooks 2/2, searches 0, misses 0, ambiguous 0
         light_rect_fix       applied            XRenderD3D9.dll+581D0        writes 0/0, hooks 2/2, searches 1, misses 0, ambiguous 0
         general_pass_light_fix applied            XRenderD3D9.dll+90780        writes 0/0, hooks 1/1, searches 4, misses 0, ambiguous 0
         cube_map_fov_fix     applied            XRenderD3D9.dll+137720       writes 0/0, hooks 1/1, searches 1, misses 0, ambiguous 0
@@ -29,7 +29,7 @@
         fade_depth_write_fix applied            XRenderD3D9.dll+A6768        writes 0/0, hooks 2/2, searches 1, misses 0, ambiguous 0
         screenshot_fix       applied            XRenderD3D9.dll+1370F0       writes 0/0, hooks 2/2, searches 2, misses 0, ambiguous 0
         glyph_cells          applied            CryFont.dll+578FA            writes 1/1, hooks 0/0, searches 1, misses 0, ambiguous 0
-        fast_start           applied            kernelbase.dll+23D40         writes 9/9, hooks 16/16, searches 27, misses 2, ambiguous 0
+        fast_start           applied            kernelbase.dll+23D40         writes 9/9, hooks 16/16, searches 30, misses 5, ambiguous 0
         mimalloc             applied            CrySystem.dll+6C7C0          writes 1/1, hooks 10/10, searches 7, misses 2, ambiguous 0
         animation_lod        applied            CryAnimation.dll+C3310       writes 1/1, hooks 1/1, searches 1, misses 0, ambiguous 0
         plain_system_cfg     applied            CrySystem.dll+47390          writes 0/0, hooks 2/2, searches 4, misses 0, ambiguous 0
