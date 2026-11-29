@@ -10,7 +10,12 @@ extern wchar_t g_modsIniPath[MAX_PATH];
 /// watch's log at it. Comes first in the patch, so that whatever installs after it can log, in whatever order.
 void OpenModsLog(HINSTANCE self);
 
-void ModsLog(const char* format, ...);
+/// A line of version.log, printf style. The format is checked against the arguments: by clang through the attribute, by MSVC's
+/// /analyze through the SAL annotation.
+#ifdef __clang__
+__attribute__((format(printf, 1, 2)))
+#endif
+void ModsLog(_Printf_format_string_ const char* format, ...);
 
 /// One value of mods.ini.
 struct Setting {

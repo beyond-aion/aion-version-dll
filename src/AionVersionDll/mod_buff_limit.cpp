@@ -270,7 +270,7 @@ static AssistPlace LocateRowsBelowAssist(HMODULE game, BYTE* targetBuffVtable) {
 }
 
 static void ApplyRowsBelowAssist(const AssistPlace& place) {
-    ModsLog("buffs: target rows below the target of the target, frame setter slot %d, placement %p, shown +%X", place.slot, place.placeBuffs,
+    ModsLog("buffs: target rows below the target of the target, frame setter slot %d, placement %p, shown +%lX", place.slot, place.placeBuffs,
         place.isShownAt);
     if (!place.placeBuffs || !place.isShownAt) {
         return;
@@ -1126,7 +1126,7 @@ static void LocateBuffCount5(HMODULE game, BYTE* buffVtable, BYTE* debuffVtable,
     BYTE* buffUpdate = found.arrays[0] && found.arrays[1] ? FindUpdate5(game, buffVtable, counts, found) : nullptr;
     BYTE* debuffUpdate = buffUpdate ? FindUpdate5(game, debuffVtable, counts, found) : nullptr;
     if (!buffUpdate || !debuffUpdate || !ParseInit(init, found)) {
-        ModsLog("buffs: 5.x slot arrays %X/%X, updates %p/%p or init not found", found.arrays[0], found.arrays[1], buffUpdate, debuffUpdate);
+        ModsLog("buffs: 5.x slot arrays %lX/%lX, updates %p/%p or init not found", found.arrays[0], found.arrays[1], buffUpdate, debuffUpdate);
         return;
     }
     found.clientSlots[0] = counts[0];
@@ -1409,5 +1409,5 @@ void InstallTargetGrid(HMODULE game) {
     for (size_t i = 0; i < grid.size(); i++) {
         ApplyPatch(grid[i], i % 3 == 0 ? &columns : &rows);
     }
-    ModsLog("buffs: target window grid 10x2 -> %dx%d at %d places in %p", columns, rows, (int)grid.size() / 3, constructor);
+    ModsLog("buffs: target window grid 10x2 -> %lux%lu at %d places in %p", columns, rows, (int)grid.size() / 3, constructor);
 }

@@ -713,7 +713,7 @@ void Apply(const Place& place) {
     s_allocateSlot = place.allocateSlot;
     s_pakSlot = place.pakSlot;
     s_textFiles = place.textFiles;
-    ModsLog("ui xml: loader=%p parser=%p allocator=%p+%X pak=+%X text files=%d", place.loader, place.parser, s_allocator, s_allocateSlot,
+    ModsLog("ui xml: loader=%p parser=%p allocator=%p+%lX pak=+%lX text files=%d", place.loader, place.parser, s_allocator, s_allocateSlot,
         s_pakSlot, s_textFiles);
     if (!place.loader || !place.parser || !s_allocator) {
         return;

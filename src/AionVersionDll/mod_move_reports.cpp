@@ -100,7 +100,7 @@ void ApplyReports(const ReportPlaces& places) {
     bool ok = ApplyPatch(places.windowLimit, &windowMs);
     ok &= Redirect(places.distanceOperand, &values[0]);
     ok &= Redirect(places.turnOperand, &values[1]);
-    ModsLog("move reports: window at %p, distance at %p, turn at %p: %d ms, %g m, %g degrees%s", places.window, places.distance, places.turn,
+    ModsLog("move reports: window at %p, distance at %p, turn at %p: %lu ms, %g m, %g degrees%s", places.window, places.distance, places.turn,
         REPORT_WINDOW_MS, REPORT_DISTANCE, REPORT_TURN_DEGREES, ok ? "" : ", patch failed");
 }
 
