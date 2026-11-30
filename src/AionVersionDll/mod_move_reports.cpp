@@ -4,29 +4,6 @@
 #include <detours/detours.h>
 #include "install_report.h"
 
-/// Memory for values that RIP-relative operands in the client read, which has to lie within 2 GB of the module.
-static float* AllocateNear(HMODULE module, size_t size) {
-    const ULONG_PTR granularity = 0x10000;
-    ULONG_PTR base = (ULONG_PTR)module & ~(granularity - 1);
-    for (ULONG_PTR distance = granularity; distance < 0x70000000; distance += granularity) {
-        void* memory = VirtualAlloc((void*)(base - distance), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-        if (memory) {
-            return (float*)memory;
-        }
-    }
-    return nullptr;
-}
-
-/// The displacement of a RIP-relative operand pointed at value, for the instruction ending 4 bytes after the displacement.
-static bool Redirect(const CodePatch& displacement, const float* value) {
-    INT64 distance = (BYTE*)value - (displacement.at + 4);
-    if (distance != (INT32)distance) {
-        return false;
-    }
-    INT32 disp32 = (INT32)distance;
-    return ApplyPatch(displacement, &disp32);
-}
-
 namespace {
 
 struct ReportPlaces {
@@ -98,8 +75,8 @@ void ApplyReports(const ReportPlaces& places) {
     values[1] = cosf(REPORT_TURN_DEGREES * 3.14159265f / 180);
     DWORD windowMs = REPORT_WINDOW_MS;
     bool ok = ApplyPatch(places.windowLimit, &windowMs);
-    ok &= Redirect(places.distanceOperand, &values[0]);
-    ok &= Redirect(places.turnOperand, &values[1]);
+    ok &= RedirectOperand(places.distanceOperand, &values[0]);
+    ok &= RedirectOperand(places.turnOperand, &values[1]);
     ModsLog("move reports: window at %p, distance at %p, turn at %p: %lu ms, %g m, %g degrees%s", places.window, places.distance, places.turn,
         REPORT_WINDOW_MS, REPORT_DISTANCE, REPORT_TURN_DEGREES, ok ? "" : ", patch failed");
 }

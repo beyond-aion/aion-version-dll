@@ -434,3 +434,26 @@ BYTE* FindExport(HMODULE module, const char* name) {
     }
     return nullptr;
 }
+
+/// Memory for values that RIP-relative operands in the client read, which has to lie within 2 GB of the module.
+float* AllocateNear(HMODULE module, size_t size) {
+    const ULONG_PTR granularity = 0x10000;
+    ULONG_PTR base = (ULONG_PTR)module & ~(granularity - 1);
+    for (ULONG_PTR distance = granularity; distance < 0x70000000; distance += granularity) {
+        void* memory = VirtualAlloc((void*)(base - distance), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        if (memory) {
+            return (float*)memory;
+        }
+    }
+    return nullptr;
+}
+
+/// The displacement of a RIP-relative operand pointed at value, for the instruction ending 4 bytes after the displacement.
+bool RedirectOperand(const CodePatch& displacement, const float* value) {
+    INT64 distance = (BYTE*)value - (displacement.at + 4);
+    if (distance != (INT32)distance) {
+        return false;
+    }
+    INT32 disp32 = (INT32)distance;
+    return ApplyPatch(displacement, &disp32);
+}

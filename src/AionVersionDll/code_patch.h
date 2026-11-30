@@ -110,6 +110,12 @@ void LocateThenApply(HMODULE module, Place (*locate)(HMODULE module), void (*app
     apply(place);
 }
 
+/// Memory for values that RIP-relative operands in the module read, which has to lie within 2 GB of it; nullptr when there is none.
+float* AllocateNear(HMODULE module, size_t size);
+
+/// Points the 32-bit displacement of a RIP-relative operand, kept by ExpectBytes, at value; the instruction ends 4 bytes after it.
+bool RedirectOperand(const CodePatch& displacement, const float* value);
+
 /// Resolves the target of a RIP-relative operand whose 32-bit displacement starts at dispAt and whose instruction ends at nextInsn.
 inline BYTE* ResolveRip(BYTE* dispAt, BYTE* nextInsn) {
     return nextInsn + *(INT32*)dispAt;

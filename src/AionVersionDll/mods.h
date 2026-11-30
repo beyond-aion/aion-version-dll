@@ -24,6 +24,7 @@ struct ModsConfig {
     bool questTargets;
     bool moveReports;
     bool othersSnap;
+    bool noSlopeBounce;
     bool multiClient;
     bool skipAgreement;
     bool skipTypedConfirm;
@@ -96,6 +97,8 @@ void InstallStatPrecision(HMODULE game);
 void InstallQuestTargets(HMODULE game);
 void InstallMoveReports(HMODULE game);
 void InstallOthersSnap(HMODULE game);
+/// No bounce off ground too steep to stand on, in CryPhysics.dll.
+void InstallSlopeBounce(HMODULE physics);
 /// Loads the largest tables of 4.x clients from the dumps the client keeps in Data/Dump.
 void InstallTableDump(HMODULE game);
 bool CanReuseLegacyTableDumps();

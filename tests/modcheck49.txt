@@ -16,6 +16,7 @@
         glyph_cells          waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         fast_start           applied            kernelbase.dll+23D40         writes 2/2, hooks 7/7, searches 6, misses 0, ambiguous 0
         mimalloc             waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
+        slope_bounce         disabled           -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         animation_lod        waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         overlay              applied            d3d9.dll+2140                writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
         plain_system_cfg     waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
