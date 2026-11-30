@@ -125,6 +125,7 @@ struct Settle {
 };
 static bool s_stopSnapped = false; // the stop being handled put the character there out of the air
 static bool s_stopLetFall = false; // the stop being handled leaves the character to come down on the point by itself
+static bool s_snapped = false;     // the client's own check put the character at the packet's position
 static std::unordered_map<BYTE*, Settle> s_settle;
 static BYTE* s_receiving = nullptr; // the character whose move packet is being handled
 static bool s_receivingStop = false;
@@ -226,11 +227,26 @@ static void __fastcall zzRecvMove(BYTE* self, const float* position, float headi
     s_receivingStop = stop;
     s_stopSnapped = false;
     s_stopLetFall = false;
+    s_snapped = false;
     real_RecvMove(self, position, heading, vector, point, mask, a7, a8, a9, a10);
+    // the start of a jump that the client had to put the character back for: its snap dropped the goal and the jump with it, so the copy runs
+    // instead of jumping. Handed over again, the character is at the takeoff already and the client sets the jump up
+    if ((mask & 0xE0) == 0xC0 && vector && vector[2] > 0.01f && s_snapped) {
+        s_snapped = false;
+        real_RecvMove(self, position, heading, vector, point, mask, a7, a8, a9, a10);
+    }
     s_receiving = nullptr;
     if (stop && s_stopLetFall && settle.entity) {
         __try {
             DropStraight(settle.entity); // it comes down on the stop point instead of flying on past it
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+    if (stop && !s_stopSnapped && !s_stopLetFall && settle.entity) {
+        __try {
+            // on the ground the client turns it to the stop point at full speed and takes it as arrived once past it: with the speed it ran with,
+            // it runs on a meter or two, over an edge too. From a standstill it walks there straight and stops at the point
+            StopPhysics(settle.entity);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
@@ -372,7 +388,11 @@ static INT64 __fastcall zzSnapToServerPos(void* entity, float* reported, float* 
             break;
         }
     }
-    return real_SnapToServerPos(entity, reported, position, maxDistance, keepHeight);
+    INT64 snapped = real_SnapToServerPos(entity, reported, position, maxDistance, keepHeight);
+    if (s_receiving && snapped) {
+        s_snapped = true;
+    }
+    return snapped;
 }
 
 namespace {
