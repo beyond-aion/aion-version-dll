@@ -3,6 +3,8 @@
 #include <intrin.h>
 #include <detours/detours.h>
 #include "install_report.h"
+#include "module_load.h"
+#include <unordered_map>
 
 namespace {
 
@@ -98,8 +100,110 @@ static float SnapTime(bool client5) {
     return client5 ? 1.0f : 0.5f;
 }
 
+/// Walking another character the rest of the way to where it stopped. The client walks it to the stop point a stop packet names, but takes it
+/// as arrived once it crossed the plane through that point across its course, while it still turns out of its previous one; so it comes to
+/// rest up to a meter or two to the side or beyond (0.2-1.8 m, about 1 m typical, measured 30.11 in 4.8) and stays there until the player
+/// moves on, the hard correction starting at 3-4 m only. Once the client has stopped it, the mod moves it on to the stop point.
+struct Settle {
+    void* entity = nullptr;   // the physical entity, as the stop's snap check names it
+    float point[3] = {};      // the stop point
+    float last[3] = {};       // where the character was in the frame before
+    LARGE_INTEGER lastTime = {};
+    LARGE_INTEGER started = {};
+    bool active = false;
+    bool verified = false;    // the entity's position reads as the client's own
+};
+static std::unordered_map<BYTE*, Settle> s_settle;
+static BYTE* s_receiving = nullptr; // the character whose move packet is being handled
+static bool s_receivingStop = false;
+typedef void(__fastcall* CharUpdate_t)(BYTE* self);
+typedef void(__fastcall* RecvMove_t)(BYTE* self, const float* position, float heading, const float* vector, const float* point, int mask,
+    INT64 a7, INT64 a8, INT64 a9, INT64 a10);
+static CharUpdate_t real_CharUpdate;
+static RecvMove_t real_RecvMove;
+constexpr float SETTLE_SPEED = 3.0f;        // m/s, a walk
+constexpr float SETTLE_MAX_DISTANCE = 3.0f; // beyond that the client's own correction takes over
+constexpr float SETTLE_DONE = 0.02f;
+constexpr double SETTLE_MAX_SECONDS = 1.5;
+
+/// IEntity::GetPos(bWorld), slot 1 of the entity; trusted only once it agreed with the position the client hands the snap check.
+static const float* EntityPosition(void* entity) {
+    return (*(const float* (__fastcall***)(void*, bool))entity)[1](entity, true);
+}
+
+static void __fastcall zzRecvMove(BYTE* self, const float* position, float heading, const float* vector, const float* point, int mask, INT64 a7,
+    INT64 a8, INT64 a9, INT64 a10) {
+    // a move (POSITION) ends any walk-in, a stop or a fall report (no POSITION, no glide) starts one
+    bool stop = (mask & 0x80) == 0 && (mask & 0x04) == 0;
+    Settle& settle = s_settle[self];
+    settle.active = false;
+    s_receiving = self;
+    s_receivingStop = stop;
+    real_RecvMove(self, position, heading, vector, point, mask, a7, a8, a9, a10);
+    s_receiving = nullptr;
+    if (stop && settle.entity) {
+        memcpy(settle.point, position, sizeof(settle.point));
+        memset(settle.last, 0, sizeof(settle.last));
+        QueryPerformanceCounter(&settle.started);
+        settle.lastTime = settle.started;
+        settle.active = settle.verified;
+    }
+}
+
+static void __fastcall zzCharUpdate(BYTE* self) {
+    real_CharUpdate(self);
+    auto it = s_settle.find(self);
+    if (it == s_settle.end() || !it->second.active) {
+        return;
+    }
+    Settle& settle = it->second;
+    LARGE_INTEGER now, frequency;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    double dt = (double)(now.QuadPart - settle.lastTime.QuadPart) / frequency.QuadPart;
+    settle.lastTime = now;
+    if ((double)(now.QuadPart - settle.started.QuadPart) / frequency.QuadPart > SETTLE_MAX_SECONDS) {
+        settle.active = false;
+        return;
+    }
+    __try {
+        const float* at = EntityPosition(settle.entity);
+        float pos[3] = { at[0], at[1], at[2] };
+        // the client still moves it: let it finish
+        bool resting = fabsf(pos[0] - settle.last[0]) < 1e-4f && fabsf(pos[1] - settle.last[1]) < 1e-4f && fabsf(pos[2] - settle.last[2]) < 1e-4f;
+        memcpy(settle.last, pos, sizeof(pos));
+        if (!resting) {
+            return;
+        }
+        float dx = settle.point[0] - pos[0], dy = settle.point[1] - pos[1];
+        float distance = sqrtf(dx * dx + dy * dy);
+        if (distance < SETTLE_DONE || distance > SETTLE_MAX_DISTANCE) {
+            settle.active = false;
+            return;
+        }
+        float step = (float)min((double)distance, SETTLE_SPEED * min(dt, 0.1));
+        float target[3] = { pos[0] + dx / distance * step, pos[1] + dy / distance * step, pos[2] };
+        real_SnapToServerPos(settle.entity, target, pos, 0.0f, 1); // any difference puts it there
+        memcpy(settle.last, target, sizeof(target));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        settle.active = false;
+    }
+}
+
 static INT64 __fastcall zzSnapToServerPos(void* entity, float* reported, float* position, float maxDistance, char keepHeight) {
     BYTE* caller = (BYTE*)_ReturnAddress();
+    if (s_receiving && s_receivingStop) {
+        Settle& settle = s_settle[s_receiving];
+        if (settle.entity != entity) {
+            settle.entity = entity;
+            settle.verified = false;
+            __try {
+                const float* at = EntityPosition(entity);
+                settle.verified = fabsf(at[0] - position[0]) < 0.01f && fabsf(at[1] - position[1]) < 0.01f && fabsf(at[2] - position[2]) < 0.01f;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+            }
+        }
+    }
     for (BYTE* ret : s_moveSnapReturns) {
         if (ret == caller) {
             maxDistance *= s_snapScale;
@@ -119,7 +223,37 @@ struct SnapPlaces {
     // the jumps that keep the height in the air, to become nops
     std::vector<CodePatch> heightJumps;
     bool client5 = false;
+    // the vtable of CharacterObject, the class of other characters, and the slots of its update and of the move packet handler
+    void** charVtable = nullptr;
+    int recvSlot = -1;
 };
+
+/// The vtable of a class by its RTTI name: the type descriptor, the complete object locator naming it, the vtable right after a pointer to it.
+static void** FindVtable(HMODULE module, const char* name) {
+    BYTE* base = (BYTE*)module;
+    BYTE* text = FindBytes(module, name, strlen(name) + 1);
+    if (!text) {
+        return nullptr;
+    }
+    DWORD descriptor = (DWORD)(text - 16 - base);
+    size_t size = ModuleImageSize(module);
+    for (size_t offset = 0; offset + 24 <= size; offset += 4) {
+        DWORD* col = (DWORD*)(base + offset);
+        // signature 1 with a self reference in 5.x; 4.x has signature 0 and no self reference. The class hierarchy has to lie in the module,
+        // which tells a locator from a base class descriptor naming the same type
+        bool locator = col[3] == descriptor && col[1] == 0 && ((col[0] == 1 && col[5] == (DWORD)offset) || (col[0] == 0 && col[5] == 0));
+        if (!locator || col[4] < 0x1000 || col[4] >= size) {
+            continue;
+        }
+        BYTE* address = base + offset;
+        for (size_t at = 0; at + 16 <= size; at += 8) {
+            if (*(BYTE**)(base + at) == address) {
+                return (void**)(base + at + 8);
+            }
+        }
+    }
+    return nullptr;
+}
 
 /// The client carries another character towards where its last move packet sends it and only puts it at the position a new packet
 /// reports when it got further away than half a second of its speed in 4.x (3-4 m running) or a second in 5.x, or, unless it is in the
@@ -145,6 +279,18 @@ SnapPlaces LocateSnap(HMODULE game) {
     }
     BYTE* handler = FunctionStart(inAir[0]);
     BYTE* handlerEnd = FunctionBodyEnd(handler, 0x10000);
+    places.charVtable = FindVtable(game, ".?AVCharacterObject@@");
+    // the slot whose function holds the handler's checks; in 4.x SecureEngine splits it, so its unwind start is not the vtable's entry
+    for (int slot = 2; places.charVtable && slot < 400; slot++) {
+        BYTE* function = (BYTE*)places.charVtable[slot];
+        if (!InModule(game, function, 1)) {
+            break;
+        }
+        if (function == handler || (function <= inAir[0] && inAir[0] < FunctionBodyEnd(function, 0x10000))) {
+            places.recvSlot = slot;
+            break;
+        }
+    }
     for (BYTE* call : FindAllCallsTo(game, places.snap)) {
         if (call >= handler && call < handlerEnd) {
             places.moveReturns.push_back(call + 5);
@@ -192,6 +338,18 @@ void ApplySnap(const SnapPlaces& places) {
     if (s_moveSnapReturns.size() == 3) {
         s_snapScale = SNAP_SECONDS / clientTime;
         AttachHook(&(PVOID&)real_SnapToServerPos, zzSnapToServerPos);
+        if (places.recvSlot > 0) {
+            real_CharUpdate = (CharUpdate_t)places.charVtable[1];
+            real_RecvMove = (RecvMove_t)places.charVtable[places.recvSlot];
+            void* hooks[2] = { (void*)&zzCharUpdate, (void*)&zzRecvMove };
+            int slots[2] = { 1, places.recvSlot };
+            for (int i = 0; i < 2; i++) {
+                ok &= PatchMemory(&places.charVtable[slots[i]], &hooks[i], sizeof(void*));
+            }
+            ModsLog("others snap: walking others to where they stopped (vtable %p, handler in slot %d)", places.charVtable, places.recvSlot);
+        } else {
+            ModsLog("others snap: CharacterObject vtable not found (%p), no walk to the stop point", places.charVtable);
+        }
     }
     ModsLog("others snap: snap at %p, %zu calls from the move handler, %g s (client %g s), height in the air (%zu jumps)%s",
         real_SnapToServerPos, s_moveSnapReturns.size(), SNAP_SECONDS, clientTime, places.heightJumps.size(),
