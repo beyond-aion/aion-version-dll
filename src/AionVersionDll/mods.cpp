@@ -109,6 +109,7 @@ static const InstallEntry GAME_MODS[] = {
         InstallMoveReports },
     // the client's own snap time is 0.5 s in 4.x and 1 s in 5.x, so the mod tells by itself whether it has anything to change
     { "others_snap", [] { return Config().othersSnap; }, InstallOthersSnap },
+    { "move_trace", MoveTraceEnabled, InstallMoveTrace },
     { "ui_scale", [] { return Config().uiScaleFit; }, InstallUiScale },
     { "multi_client", [] { return Config().multiClient; }, InstallMultiClient },
     { "skip_agreement", [] { return Config().skipAgreement; }, InstallSkipAgreement },

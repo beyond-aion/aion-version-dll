@@ -99,6 +99,9 @@ void InstallMoveReports(HMODULE game);
 void InstallOthersSnap(HMODULE game);
 /// No bounce off ground too steep to stand on, in CryPhysics.dll.
 void InstallSlopeBounce(HMODULE physics);
+/// [Debug] MoveTrace: the own character's movement a frame, 4.8 only (temporary).
+bool MoveTraceEnabled();
+void InstallMoveTrace(HMODULE game);
 /// Loads the largest tables of 4.x clients from the dumps the client keeps in Data/Dump.
 void InstallTableDump(HMODULE game);
 bool CanReuseLegacyTableDumps();
