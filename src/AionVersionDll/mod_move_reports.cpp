@@ -113,6 +113,15 @@ struct Settle {
     bool active = false;
     bool verified = false;    // the entity's position reads as the client's own
     bool pin = false;         // hold it at the stop point for a moment, it was put there out of the air
+    int rewalks = 0;          // how often the stop was handed to the client again
+    // the stop packet, to hand it to the client again: its own handler walks the character there, with the walk animation
+    float heading = 0;
+    float vector[3] = {};
+    float stopPoint[3] = {};
+    float carrier[3] = {};
+    bool hasVector = false, hasStopPoint = false, hasCarrier = false;
+    int mask = 0;
+    INT64 a7 = 0, a8 = 0, a9 = 0;
 };
 static bool s_stopSnapped = false; // the stop being handled put the character there out of the air
 static std::unordered_map<BYTE*, Settle> s_settle;
@@ -129,7 +138,43 @@ constexpr float SETTLE_DONE = 0.02f;
 constexpr double SETTLE_MAX_SECONDS = 1.5;
 constexpr float STOP_SNAP_HEIGHT = 0.5f; // m between the character and a stop point that puts it there at once
 constexpr double PIN_SECONDS = 0.3;
-constexpr float JUMP_SNAP_MAX = 5.0f; // m; farther the client's own correction has done it already       // the snap leaves the speed it flew with, held there until the client sees it on the ground
+constexpr float JUMP_SNAP_MAX = 5.0f; // m; farther the client's own correction has done it already
+constexpr float REWALK_MIN = 0.15f;   // m; closer it is moved there unseen, farther the client walks it there
+constexpr int REWALK_MAX = 2;
+
+/// IEntity::GetPhysics, at 0x180 of its vtable in 4.8; trusted only if what it returns is CryPhysics' CLivingEntity.
+static HMODULE s_physics = nullptr;
+static void* LivingEntity(void* entity) {
+    if (!s_physics) {
+        s_physics = GetModuleHandleW(L"CryPhysics.dll");
+    }
+    void* physics = (*(void* (__fastcall***)(void*))entity)[0x180 / 8](entity);
+    if (!physics || !s_physics) {
+        return nullptr;
+    }
+    BYTE* base = (BYTE*)s_physics;
+    void** vtable = *(void***)physics;
+    if (!InModule(s_physics, vtable, sizeof(void*)) || !InModule(s_physics, vtable[-1], 24)) {
+        return nullptr;
+    }
+    DWORD descriptor = ((DWORD*)vtable[-1])[3];
+    static const char NAME[] = ".?AVCLivingEntity@@";
+    return InModule(s_physics, base + descriptor + 16, sizeof(NAME)) && memcmp(base + descriptor + 16, NAME, sizeof(NAME)) == 0 ? physics : nullptr;
+}
+
+/// pe_action_reset (type 4 in CLivingEntity::Action): no speed and no requested speed left, through IPhysicalEntity::Action, slot 4.
+static void StopPhysics(void* entity) {
+    void* living = LivingEntity(entity);
+    static bool logged;
+    if (!logged) {
+        logged = true;
+        ModsLog("others snap: speed reset after a landing %s", living ? "through CLivingEntity" : "not available (no CLivingEntity behind the entity)");
+    }
+    if (living) {
+        int reset[4] = { 4, 0, 0, 0 };
+        (*(int(__fastcall***)(void*, void*, int))living)[4](living, reset, 0);
+    }
+}       // the snap leaves the speed it flew with, held there until the client sees it on the ground
 
 /// IEntity::GetPos(bWorld), slot 1 of the entity; trusted only once it agreed with the position the client hands the snap check.
 static const float* EntityPosition(void* entity) {
@@ -163,7 +208,31 @@ static void __fastcall zzRecvMove(BYTE* self, const float* position, float headi
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
+    if (stop && s_stopSnapped && settle.entity) {
+        __try {
+            StopPhysics(settle.entity); // the snap left it the speed of the jump, which would carry it past the stop point
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
     if (stop && settle.entity) {
+        settle.rewalks = 0;
+        settle.heading = heading;
+        settle.mask = mask;
+        settle.a7 = a7;
+        settle.a8 = a8;
+        settle.a9 = a9;
+        settle.hasVector = vector != nullptr;
+        if (vector) {
+            memcpy(settle.vector, vector, sizeof(settle.vector));
+        }
+        settle.hasStopPoint = point != nullptr;
+        if (point) {
+            memcpy(settle.stopPoint, point, sizeof(settle.stopPoint));
+        }
+        settle.hasCarrier = a10 != 0;
+        if (a10) {
+            memcpy(settle.carrier, (const float*)a10, sizeof(settle.carrier));
+        }
         memcpy(settle.point, position, sizeof(settle.point));
         memset(settle.last, 0, sizeof(settle.last));
         QueryPerformanceCounter(&settle.started);
@@ -213,6 +282,14 @@ static void __fastcall zzCharUpdate(BYTE* self) {
         float distance = sqrtf(dx * dx + dy * dy);
         if (distance < SETTLE_DONE || distance > SETTLE_MAX_DISTANCE) {
             settle.active = false;
+            return;
+        }
+        if (distance >= REWALK_MIN && settle.rewalks < REWALK_MAX) {
+            // from a standstill the client walks it straight to the point, with the walk animation
+            settle.rewalks++;
+            real_RecvMove(self, settle.point, settle.heading, settle.hasVector ? settle.vector : nullptr, settle.hasStopPoint ? settle.stopPoint : nullptr,
+                settle.mask, settle.a7, settle.a8, settle.a9, settle.hasCarrier ? (INT64)settle.carrier : 0);
+            QueryPerformanceCounter(&settle.started); // its own time again
             return;
         }
         float step = (float)min((double)distance, SETTLE_SPEED * min(dt, 0.1));
