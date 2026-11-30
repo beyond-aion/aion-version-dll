@@ -90,8 +90,7 @@ void __fastcall TracedUpdate(BYTE* self) {
 /// CharacterObject, the class of other players and NPCs: its vtable, with Update in slot 1 and Char::OnRecvMoveNew, the handler of their move
 /// packets, in slot 132.
 constexpr DWORD CHAR_VTABLE_RVA = 0xC2AA68;
-constexpr DWORD CHAR_UPDATE_RVA = 0x28A010;
-constexpr DWORD CHAR_RECV_MOVE_RVA = 0x2598E0;
+constexpr DWORD CHAR_LOCATOR_RVA = 0xD37E50; // its RTTI complete object locator, just before it
 /// Object type at +0x20: 1 a player character, 2 an NPC.
 constexpr int TYPE_PC = 1;
 
@@ -192,7 +191,8 @@ void InstallMoveTrace(HMODULE game) {
     *slot = (void*)&TracedUpdate;
     VirtualProtect(slot, sizeof(void*), old, &old);
     BYTE** charVtable = (BYTE**)(base + CHAR_VTABLE_RVA);
-    if (charVtable[1] == base + CHAR_UPDATE_RVA && charVtable[132] == base + CHAR_RECV_MOVE_RVA) {
+    // [OthersPosition] may have put its own hooks into the slots already: tell the vtable by its RTTI locator and chain whatever is there
+    if (charVtable[-1] == base + CHAR_LOCATOR_RVA) {
         s_charUpdate = (UpdateFn)charVtable[1];
         s_recvMove = (RecvMoveFn)charVtable[132];
         SwapSlot((void**)&charVtable[1], (void*)&TracedCharUpdate);
