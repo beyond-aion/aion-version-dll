@@ -87,6 +87,71 @@ void __fastcall TracedUpdate(BYTE* self) {
     }
 }
 
+/// CharacterObject, the class of other players and NPCs: its vtable, with Update in slot 1 and Char::OnRecvMoveNew, the handler of their move
+/// packets, in slot 132.
+constexpr DWORD CHAR_VTABLE_RVA = 0xC2AA68;
+constexpr DWORD CHAR_UPDATE_RVA = 0x28A010;
+constexpr DWORD CHAR_RECV_MOVE_RVA = 0x2598E0;
+/// Object type at +0x20: 1 a player character, 2 an NPC.
+constexpr int TYPE_PC = 1;
+
+UpdateFn s_charUpdate;
+using RecvMoveFn = void(__fastcall*)(BYTE* self, const float* position, float heading, const float* vector, const float* point, int mask,
+    INT64 a7, INT64 a8, INT64 a9, INT64 a10);
+RecvMoveFn s_recvMove;
+
+void TraceOther(BYTE* self, const char* event) {
+    void* entity = At<void*>(self, 8);
+    if (!entity) {
+        return;
+    }
+    const float* pos = EntityPos(entity);
+    fprintf(s_out,
+        "%lld\t%s\t%p\tpos=%.3f,%.3f,%.3f\tmove=%d\tspeed=%.3f\tgoal=%.3f,%.3f,%.3f\tdir=%.3f,%.3f,%.3f\tgoalSpeed=%.3f\tgoalFlags=%d\tflags=%x\n",
+        WallMicros(), event, self, pos[0], pos[1], pos[2], At<int>(self, 0x2DC), At<float>(self, 0x6D4), At<float>(self, 0xB0C), At<float>(self, 0xB10),
+        At<float>(self, 0xB14), At<float>(self, 0xB18), At<float>(self, 0xB1C), At<float>(self, 0xB20), At<float>(self, 0xB24), At<int>(self, 0xB28),
+        At<unsigned>(self, 0xB50));
+}
+
+void __fastcall TracedCharUpdate(BYTE* self) {
+    s_charUpdate(self);
+    __try {
+        if (At<int>(self, 0x20) == TYPE_PC) {
+            TraceOther(self, "other");
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void __fastcall TracedRecvMove(BYTE* self, const float* position, float heading, const float* vector, const float* point, int mask, INT64 a7,
+    INT64 a8, INT64 a9, INT64 a10) {
+    bool pc = false;
+    __try {
+        pc = At<int>(self, 0x20) == TYPE_PC;
+        if (pc) {
+            fprintf(s_out, "%lld\trecv\t%p\tmask=%d\tpkt=%.3f,%.3f,%.3f\th=%.1f\tv=%.3f,%.3f,%.3f\tpt=%.3f,%.3f,%.3f\n", WallMicros(), self, mask & 0xFF,
+                position[0], position[1], position[2], heading, vector ? vector[0] : 0.f, vector ? vector[1] : 0.f, vector ? vector[2] : 0.f,
+                point ? point[0] : 0.f, point ? point[1] : 0.f, point ? point[2] : 0.f);
+            TraceOther(self, "before");
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    s_recvMove(self, position, heading, vector, point, mask, a7, a8, a9, a10);
+    __try {
+        if (pc) {
+            TraceOther(self, "after");
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void SwapSlot(void** slot, void* hook) {
+    DWORD old;
+    VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old);
+    *slot = hook;
+    VirtualProtect(slot, sizeof(void*), old, &old);
+}
+
 } // namespace
 
 bool MoveTraceEnabled() {
@@ -126,5 +191,13 @@ void InstallMoveTrace(HMODULE game) {
     VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &old);
     *slot = (void*)&TracedUpdate;
     VirtualProtect(slot, sizeof(void*), old, &old);
+    BYTE** charVtable = (BYTE**)(base + CHAR_VTABLE_RVA);
+    if (charVtable[1] == base + CHAR_UPDATE_RVA && charVtable[132] == base + CHAR_RECV_MOVE_RVA) {
+        s_charUpdate = (UpdateFn)charVtable[1];
+        s_recvMove = (RecvMoveFn)charVtable[132];
+        SwapSlot((void**)&charVtable[1], (void*)&TracedCharUpdate);
+        SwapSlot((void**)&charVtable[132], (void*)&TracedRecvMove);
+        ModsLog("move trace: other characters too");
+    }
     ModsLog("move trace: writing %ls", path);
 }
