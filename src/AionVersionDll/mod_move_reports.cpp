@@ -112,7 +112,9 @@ struct Settle {
     LARGE_INTEGER started = {};
     bool active = false;
     bool verified = false;    // the entity's position reads as the client's own
+    bool pin = false;         // hold it at the stop point for a moment, it was put there out of the air
 };
+static bool s_stopSnapped = false; // the stop being handled put the character there out of the air
 static std::unordered_map<BYTE*, Settle> s_settle;
 static BYTE* s_receiving = nullptr; // the character whose move packet is being handled
 static bool s_receivingStop = false;
@@ -125,6 +127,8 @@ constexpr float SETTLE_SPEED = 3.0f;        // m/s, a walk
 constexpr float SETTLE_MAX_DISTANCE = 3.0f; // beyond that the client's own correction takes over
 constexpr float SETTLE_DONE = 0.02f;
 constexpr double SETTLE_MAX_SECONDS = 1.5;
+constexpr float STOP_SNAP_HEIGHT = 0.5f; // m between the character and a stop point that puts it there at once
+constexpr double PIN_SECONDS = 0.3;       // the snap leaves the speed it flew with, held there until the client sees it on the ground
 
 /// IEntity::GetPos(bWorld), slot 1 of the entity; trusted only once it agreed with the position the client hands the snap check.
 static const float* EntityPosition(void* entity) {
@@ -139,6 +143,7 @@ static void __fastcall zzRecvMove(BYTE* self, const float* position, float headi
     settle.active = false;
     s_receiving = self;
     s_receivingStop = stop;
+    s_stopSnapped = false;
     real_RecvMove(self, position, heading, vector, point, mask, a7, a8, a9, a10);
     s_receiving = nullptr;
     if (stop && settle.entity) {
@@ -147,6 +152,7 @@ static void __fastcall zzRecvMove(BYTE* self, const float* position, float headi
         QueryPerformanceCounter(&settle.started);
         settle.lastTime = settle.started;
         settle.active = settle.verified;
+        settle.pin = s_stopSnapped;
     }
 }
 
@@ -169,6 +175,17 @@ static void __fastcall zzCharUpdate(BYTE* self) {
     __try {
         const float* at = EntityPosition(settle.entity);
         float pos[3] = { at[0], at[1], at[2] };
+        if (settle.pin) {
+            if ((double)(now.QuadPart - settle.started.QuadPart) / frequency.QuadPart < PIN_SECONDS) {
+                float dx = settle.point[0] - pos[0], dy = settle.point[1] - pos[1], dz = settle.point[2] - pos[2];
+                if (dx * dx + dy * dy + dz * dz > SETTLE_DONE * SETTLE_DONE) {
+                    real_SnapToServerPos(settle.entity, settle.point, pos, 0.0f, 1);
+                }
+                memcpy(settle.last, settle.point, sizeof(settle.last));
+                return;
+            }
+            settle.pin = false;
+        }
         // the client still moves it: let it finish
         bool resting = fabsf(pos[0] - settle.last[0]) < 1e-4f && fabsf(pos[1] - settle.last[1]) < 1e-4f && fabsf(pos[2] - settle.last[2]) < 1e-4f;
         memcpy(settle.last, pos, sizeof(pos));
@@ -202,6 +219,12 @@ static INT64 __fastcall zzSnapToServerPos(void* entity, float* reported, float* 
                 settle.verified = fabsf(at[0] - position[0]) < 0.01f && fabsf(at[1] - position[1]) < 0.01f && fabsf(at[2] - position[2]) < 0.01f;
             } __except (EXCEPTION_EXECUTE_HANDLER) {
             }
+        }
+        // a stop says the player stands on the ground there. One the client still has in the air or on another level, for instance in the jump
+        // that brought him to the edge of a cliff, would fly on past it, as nothing steers him in the air: put him there
+        if (fabsf(position[2] - reported[2]) > STOP_SNAP_HEIGHT) {
+            maxDistance = 0;
+            s_stopSnapped = true;
         }
     }
     for (BYTE* ret : s_moveSnapReturns) {
