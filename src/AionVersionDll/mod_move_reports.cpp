@@ -104,6 +104,12 @@ static float SnapTime(bool client5) {
 /// as arrived once it crossed the plane through that point across its course, while it still turns out of its previous one; so it comes to
 /// rest up to a meter or two to the side or beyond (0.2-1.8 m, about 1 m typical, measured 30.11 in 4.8) and stays there until the player
 /// moves on, the hard correction starting at 3-4 m only. Once the client has stopped it, the mod moves it on to the stop point.
+///
+/// The walk is in three dimensions (4.8 CharacterObject::GoalReached, 0x1027A220, and Char::SetMoveGoal): the course is the unit vector to the
+/// point, z included, and it arrives once 3D-closer than speed * 1.5 / 46 (0.2 m at 6 m/s) or once the point is behind it along that course.
+/// A point on a box or a ledge a meter above a copy that came down beside it is neither: the copy walks on along the course, grinding
+/// along the wall, until a long frame lifts it over the edge and it runs off (01.12). Nothing puts it back before the player moves on, so
+/// the mod keeps watching a stopped character until its next packet and puts it on the point once it is plainly elsewhere.
 struct Settle {
     void* entity = nullptr;   // the physical entity, as the stop's snap check names it
     float point[3] = {};      // the stop point
@@ -114,6 +120,8 @@ struct Settle {
     bool verified = false;    // the entity's position reads as the client's own
     bool pin = false;         // hold it at the stop point for a moment, it was put there out of the air
     int rewalks = 0;          // how often the stop was handed to the client again
+    int putBacks = 0;         // how often the mod put it on the point while watching
+    LARGE_INTEGER offSince = {}; // since when it has been off the point after the walk-in, 0 while it is not
     // the stop packet, to hand it to the client again: its own handler walks the character there, with the walk animation
     float heading = 0;
     float vector[3] = {};
@@ -135,15 +143,22 @@ typedef void(__fastcall* RecvMove_t)(BYTE* self, const float* position, float he
 static CharUpdate_t real_CharUpdate;
 static RecvMove_t real_RecvMove;
 constexpr float SETTLE_SPEED = 3.0f;        // m/s, a walk
-constexpr float SETTLE_MAX_DISTANCE = 3.0f; // beyond that the client's own correction takes over
+constexpr float SETTLE_MAX_DISTANCE = 3.0f; // farther from the point it is put there: the client's own correction waits for a packet
 constexpr float SETTLE_DONE = 0.02f;
-constexpr double SETTLE_MAX_SECONDS = 1.5;
+constexpr double SETTLE_MAX_SECONDS = 1.5;  // the walk-in; after it the mod only watches
 constexpr float STOP_SNAP_HEIGHT = 0.5f; // m between the character and a stop point that puts it there at once
 constexpr double PIN_SECONDS = 0.3;
 constexpr float LET_FALL_DISTANCE = 2.0f; // m beside the stop point within which a copy in the air comes down by itself
-constexpr float LET_FALL_DROP = 1.0f;     // m below the stop point the ground under it may lie, deeper it would fall past an edge
+// m below the stop point the ground under it may lie; deeper it is another level (the floor beside a box the player landed on, 0.97 m
+// on 01.12), from which the walk cannot climb back
+constexpr float LET_FALL_DROP = 0.5f;
 constexpr float REWALK_MIN = 0.15f;   // m; closer it is moved there unseen, farther the client walks it there
 constexpr int REWALK_MAX = 2;
+constexpr float REWALK_MAX_RISE = 0.6f; // m the point may lie above it for the walk; higher (a box, a ledge) it is put there
+constexpr float FELL_BELOW = 1.0f;      // m below the point that puts it back at once: it went over an edge
+constexpr float WATCH_OFF = 0.5f;       // m off the point, across or in height, that counts after the walk-in
+constexpr double WATCH_SECONDS = 0.3;   // that long off before it is put back, so a slide still settling is not cut
+constexpr int PUT_BACK_MAX = 3;         // per stop, should the place not hold it
 
 /// IEntity::GetPhysics, at 0x180 of its vtable in 4.8; trusted only if what it returns is CryPhysics' CLivingEntity.
 static HMODULE s_physics = nullptr;
@@ -258,6 +273,8 @@ static void __fastcall zzRecvMove(BYTE* self, const float* position, float headi
     }
     if (stop && settle.entity) {
         settle.rewalks = 0;
+        settle.putBacks = 0;
+        settle.offSince.QuadPart = 0;
         settle.heading = heading;
         settle.mask = mask;
         settle.a7 = a7;
@@ -296,13 +313,43 @@ static void __fastcall zzCharUpdate(BYTE* self) {
     QueryPerformanceFrequency(&frequency);
     double dt = (double)(now.QuadPart - settle.lastTime.QuadPart) / frequency.QuadPart;
     settle.lastTime = now;
-    if ((double)(now.QuadPart - settle.started.QuadPart) / frequency.QuadPart > SETTLE_MAX_SECONDS) {
-        settle.active = false;
-        return;
-    }
+    bool watching = (double)(now.QuadPart - settle.started.QuadPart) / frequency.QuadPart > SETTLE_MAX_SECONDS;
     __try {
+        // the character keeps its entity at +8 (4.8, IEntity, as CharacterObject::MoveToGoal reads it); held this long, the mod lets go
+        // once that is no longer the one the stop named. In a client where that field is something else it lets go here, as before
+        if (watching && *(void**)(self + 8) != settle.entity) {
+            settle.active = false;
+            return;
+        }
         const float* at = EntityPosition(settle.entity);
         float pos[3] = { at[0], at[1], at[2] };
+        float ox = settle.point[0] - pos[0], oy = settle.point[1] - pos[1], oz = settle.point[2] - pos[2];
+        float across = sqrtf(ox * ox + oy * oy);
+        auto putBack = [&] {
+            settle.putBacks++;
+            real_SnapToServerPos(settle.entity, settle.point, pos, 0.0f, 0); // any difference puts it there, height too
+            StopPhysics(settle.entity); // nor run on with what it had: the client's walk takes the point as reached
+            memcpy(settle.last, settle.point, sizeof(settle.last));
+            settle.offSince.QuadPart = 0;
+        };
+        if (settle.putBacks >= PUT_BACK_MAX) {
+            settle.active = false;
+            return;
+        }
+        if (!settle.pin && (oz > FELL_BELOW || across > SETTLE_MAX_DISTANCE)) {
+            putBack(); // over an edge or carried off; the client would leave it there until the player moves on
+            return;
+        }
+        if (watching) {
+            if (across <= WATCH_OFF && fabsf(oz) <= WATCH_OFF) {
+                settle.offSince.QuadPart = 0;
+            } else if (settle.offSince.QuadPart == 0) {
+                settle.offSince = now;
+            } else if ((double)(now.QuadPart - settle.offSince.QuadPart) / frequency.QuadPart > WATCH_SECONDS) {
+                putBack();
+            }
+            return;
+        }
         if (settle.pin) {
             if ((double)(now.QuadPart - settle.started.QuadPart) / frequency.QuadPart < PIN_SECONDS) {
                 float dx = settle.point[0] - pos[0], dy = settle.point[1] - pos[1], dz = settle.point[2] - pos[2];
@@ -320,10 +367,13 @@ static void __fastcall zzCharUpdate(BYTE* self) {
         if (!resting) {
             return;
         }
-        float dx = settle.point[0] - pos[0], dy = settle.point[1] - pos[1];
-        float distance = sqrtf(dx * dx + dy * dy);
-        if (distance < SETTLE_DONE || distance > SETTLE_MAX_DISTANCE) {
-            settle.active = false;
+        float dx = ox, dy = oy;
+        float distance = across;
+        if (distance < SETTLE_DONE) {
+            return; // there; watched on until the next packet
+        }
+        if (oz > REWALK_MAX_RISE) {
+            putBack(); // up on a box or a ledge: the client's walk would never take it as arrived
             return;
         }
         if (distance >= REWALK_MIN && settle.rewalks < REWALK_MAX) {
