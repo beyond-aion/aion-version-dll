@@ -176,7 +176,7 @@ void InstallMoveTrace(HMODULE game) {
     wcscpy_s(path, g_modsIniPath);
     wchar_t* slash = wcsrchr(path, L'\\');
     wchar_t name[64];
-    swprintf_s(name, L"movetrace_%lu.tsv", GetCurrentProcessId()); // one file per client, two windows trace one fight
+    swprintf_s(name, L"movetrace_%lu_%llu.tsv", GetCurrentProcessId(), GetTickCount64()); // one file per client: two wine prefixes reuse process ids
     wcscpy_s(slash ? slash + 1 : path, MAX_PATH - (slash ? slash + 1 - path : 0), name);
     s_out = _wfsopen(path, L"ab", _SH_DENYNO); // readable while the client runs
     if (!s_out) {
