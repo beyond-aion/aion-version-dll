@@ -124,6 +124,7 @@ struct Settle {
     INT64 a7 = 0, a8 = 0, a9 = 0;
 };
 static bool s_stopSnapped = false; // the stop being handled put the character there out of the air
+static bool s_stopLetFall = false; // the stop being handled leaves the character to come down on the point by itself
 static std::unordered_map<BYTE*, Settle> s_settle;
 static BYTE* s_receiving = nullptr; // the character whose move packet is being handled
 static bool s_receivingStop = false;
@@ -138,6 +139,8 @@ constexpr float SETTLE_DONE = 0.02f;
 constexpr double SETTLE_MAX_SECONDS = 1.5;
 constexpr float STOP_SNAP_HEIGHT = 0.5f; // m between the character and a stop point that puts it there at once
 constexpr double PIN_SECONDS = 0.3;
+constexpr float LET_FALL_DISTANCE = 2.0f; // m beside the stop point within which a copy in the air comes down by itself
+constexpr float LET_FALL_DROP = 1.0f;     // m below the stop point the ground under it may lie, deeper it would fall past an edge
 constexpr float REWALK_MIN = 0.15f;   // m; closer it is moved there unseen, farther the client walks it there
 constexpr int REWALK_MAX = 2;
 
@@ -159,6 +162,37 @@ static void* LivingEntity(void* entity) {
     DWORD descriptor = ((DWORD*)vtable[-1])[3];
     static const char NAME[] = ".?AVCLivingEntity@@";
     return InModule(s_physics, base + descriptor + 16, sizeof(NAME)) && memcmp(base + descriptor + 16, NAME, sizeof(NAME)) == 0 ? physics : nullptr;
+}
+
+/// pe_status_living (type 2) through IPhysicalEntity::GetStatus, slot 3: [9..11] its speed, [18] the height of the ground under it.
+static bool LivingStatus(void* living, float speed[3], float* ground) {
+    alignas(16) int status[64] = {};
+    status[0] = 2;
+    if (!(*(int(__fastcall***)(void*, int*))living)[3](living, status)) {
+        return false;
+    }
+    const float* f = (const float*)status;
+    speed[0] = f[9];
+    speed[1] = f[10];
+    speed[2] = f[11];
+    *ground = f[18];
+    return true;
+}
+
+/// pe_action_move (type 1) with iJump 3: CLivingEntity::Action sets the speed to the given vector. Keeps the vertical one, takes the horizontal away.
+static void DropStraight(void* entity) {
+    void* living = LivingEntity(entity);
+    float speed[3], ground;
+    if (!living || !LivingStatus(living, speed, &ground)) {
+        return;
+    }
+    alignas(16) float move[8] = {};
+    ((int*)move)[0] = 1;
+    move[1] = 0;
+    move[2] = 0;
+    move[3] = speed[2];
+    ((int*)move)[4] = 3;
+    (*(int(__fastcall***)(void*, void*, int))living)[4](living, move, 0);
 }
 
 /// pe_action_reset (type 4 in CLivingEntity::Action): no speed and no requested speed left, through IPhysicalEntity::Action, slot 4.
@@ -191,8 +225,15 @@ static void __fastcall zzRecvMove(BYTE* self, const float* position, float headi
     s_receiving = self;
     s_receivingStop = stop;
     s_stopSnapped = false;
+    s_stopLetFall = false;
     real_RecvMove(self, position, heading, vector, point, mask, a7, a8, a9, a10);
     s_receiving = nullptr;
+    if (stop && s_stopLetFall && settle.entity) {
+        __try {
+            DropStraight(settle.entity); // it comes down on the stop point instead of flying on past it
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
     if (stop && s_stopSnapped && settle.entity) {
         __try {
             StopPhysics(settle.entity); // the snap left it the speed of the jump, which would carry it past the stop point
@@ -302,8 +343,27 @@ static INT64 __fastcall zzSnapToServerPos(void* entity, float* reported, float* 
         // a stop says the player stands on the ground there. One the client still has in the air or on another level, for instance in the jump
         // that brought him to the edge of a cliff, would fly on past it, as nothing steers him in the air: put him there
         if (s_receivingStop && fabsf(position[2] - reported[2]) > STOP_SNAP_HEIGHT) {
-            maxDistance = 0;
-            s_stopSnapped = true;
+            // still in the arc above the stop point, with ground under it about as high: the copy of a jump runs 0.2-0.3 s behind the jump, and
+            // putting it down at once cuts the arc short. Let it come down by itself, straight, the client's height rule held off for this stop
+            float dx = position[0] - reported[0], dy = position[1] - reported[1];
+            float speed[3], ground = -1e9f;
+            void* living = nullptr;
+            __try {
+                living = LivingEntity(entity);
+                if (living && !LivingStatus(living, speed, &ground)) {
+                    living = nullptr;
+                }
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                living = nullptr;
+            }
+            if (living && position[2] > reported[2] && dx * dx + dy * dy < LET_FALL_DISTANCE * LET_FALL_DISTANCE && ground > reported[2] - LET_FALL_DROP) {
+                keepHeight = 1;
+                maxDistance = 1e9f; // nor the distance, which counts the height as well
+                s_stopLetFall = true;
+            } else {
+                maxDistance = 0;
+                s_stopSnapped = true;
+            }
         }
     }
     for (BYTE* ret : s_moveSnapReturns) {
