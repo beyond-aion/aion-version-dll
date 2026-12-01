@@ -334,6 +334,9 @@ static BOOL WINAPI zzSetCursorPos(_In_ int X, _In_ int Y) {
 }
 
 static BOOL WINAPI zzGetCursorPos(_Out_ LPPOINT lpPoint) {
+    if (!lpPoint) {
+        return real_GetCursorPos(lpPoint);
+    }
     if (s_turning) {
         *lpPoint = s_virtual;
         return TRUE;
@@ -484,7 +487,8 @@ static BOOL WINAPI zzPeekMessageA(_Out_ LPMSG lpMsg, _In_opt_ HWND hWnd, _In_ UI
     if (s_deadZone && OnWindowThread() && (!AnyButtonHeld() || GetForegroundWindow() != s_window)) {
         s_deadZone = false;
     }
-    bool movesWanted = (!hWnd || hWnd == s_window)
+    // the made-up mouse moves are the window's: another thread asking for any message must not take them
+    bool movesWanted = OnWindowThread() && (!hWnd || hWnd == s_window)
         && ((wMsgFilterMin == 0 && wMsgFilterMax == 0) || (wMsgFilterMin <= WM_MOUSEMOVE && WM_MOUSEMOVE <= wMsgFilterMax));
     for (;;) {
         if (s_turning && movesWanted && (s_warpPending || s_movePending)) {
