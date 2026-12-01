@@ -118,6 +118,7 @@ struct Settle {
     LARGE_INTEGER started = {};
     bool active = false;
     bool verified = false;    // the entity's position reads as the client's own
+    bool heldAt8 = false;     // the character held the entity at +8 at the stop, so that field tells whether it still is the same character
     bool pin = false;         // hold it at the stop point for a moment, it was put there out of the air
     int rewalks = 0;          // how often the stop was handed to the client again
     int putBacks = 0;         // how often the mod put it on the point while watching
@@ -297,6 +298,7 @@ static void __fastcall zzRecvMove(BYTE* self, const float* position, float headi
         QueryPerformanceCounter(&settle.started);
         settle.lastTime = settle.started;
         settle.active = settle.verified;
+        settle.heldAt8 = *(void**)(self + 8) == settle.entity;
         settle.pin = s_stopSnapped;
     }
 }
@@ -315,9 +317,11 @@ static void __fastcall zzCharUpdate(BYTE* self) {
     settle.lastTime = now;
     bool watching = (double)(now.QuadPart - settle.started.QuadPart) / frequency.QuadPart > SETTLE_MAX_SECONDS;
     __try {
-        // the character keeps its entity at +8 (4.8, IEntity, as CharacterObject::MoveToGoal reads it); held this long, the mod lets go
-        // once that is no longer the one the stop named. In a client where that field is something else it lets go here, as before
-        if (watching && *(void**)(self + 8) != settle.entity) {
+        // the character keeps its entity at +8 (4.8, IEntity, as CharacterObject::MoveToGoal reads it); the mod lets go once that is no
+        // longer the one the stop named. Checked from the start where it held it then: a character gone in the walk-in and another one made
+        // at its address would otherwise be moved with the gone one's entity. In a client where that field is something else it lets go
+        // after the walk-in, as before
+        if ((watching || settle.heldAt8) && *(void**)(self + 8) != settle.entity) {
             settle.active = false;
             return;
         }
