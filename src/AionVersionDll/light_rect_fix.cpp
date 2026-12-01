@@ -1,6 +1,7 @@
 #include "code_patch.h"
 #include "module_load.h"
 #include "mods_log.h"
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <vector>
@@ -64,10 +65,16 @@ static bool __fastcall LightRect(void* self, Renderer* renderer, const BYTE* lig
         right = (float)screenWidth;
         bottom = (float)screenHeight;
     }
-    *x = (int)max(left, 0.0f);
-    *y = (int)max(top, 0.0f);
-    *width = min((int)(right - left) + 1, screenWidth);
-    *height = min((int)(bottom - top) + 1, screenHeight);
+    // within the screen: a light partly beside it gets the part on it, one wholly beside it a pixel wide strip at its edge
+    float lastX = (float)max(screenWidth - 1, 0), lastY = (float)max(screenHeight - 1, 0);
+    left = std::clamp(left, 0.0f, lastX);
+    right = std::clamp(right, left, lastX);
+    top = std::clamp(top, 0.0f, lastY);
+    bottom = std::clamp(bottom, top, lastY);
+    *x = (int)left;
+    *y = (int)top;
+    *width = (int)right - *x + 1;
+    *height = (int)bottom - *y + 1;
     return true;
 }
 

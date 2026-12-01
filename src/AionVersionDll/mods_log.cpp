@@ -15,6 +15,7 @@ void ModsLog(const char* format, ...) {
     }
     SYSTEMTIME t;
     GetLocalTime(&t);
+    _lock_file(s_log); // the line whole, against other threads' lines
     fprintf(s_log, "%02d:%02d:%02d ", t.wHour, t.wMinute, t.wSecond);
     va_list args;
     va_start(args, format);
@@ -22,6 +23,7 @@ void ModsLog(const char* format, ...) {
     va_end(args);
     fputc('\n', s_log);
     fflush(s_log);
+    _unlock_file(s_log);
 }
 
 static void Apply(const Setting& setting, float value) {

@@ -78,7 +78,7 @@ HMODULE haegisty = NULL;
 
 extern "C" int CheckInjectExcept(void* addr) {
     HMODULE caller = NULL;
-    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCSTR)addr, &caller);
+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)addr, &caller);
 
     if (except_aionbin)
     {

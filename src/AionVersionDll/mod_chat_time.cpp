@@ -91,7 +91,7 @@ static __int64 __fastcall zzChatAddChannelMessage(void* chat, int type, const wc
 /// Puts the time in front of a channel message once the filter is done with it.
 static __int64 __fastcall zzFilterChatText(void* filter, wchar_t* text, int size) {
     __int64 result = real_FilterChatText(filter, text, size);
-    if (s_prefixPending && text && size > 0) {
+    if (s_prefixPending && text && size > 0 && (size_t)size > s_prefixLength) {
         s_prefixPending = false;
         size_t length = wcsnlen(text, size);
         size_t kept = min(length, (size_t)size - 1 - s_prefixLength);

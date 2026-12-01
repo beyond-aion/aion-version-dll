@@ -180,7 +180,7 @@ void* __fastcall zzFOpen(void* pak, const char* name, const char* mode, unsigned
         const char* rest = strchr(name + 5, '\\');
         if (rest) {
             char plain[MAX_PATH];
-            if (sprintf_s(plain, "data%s", rest) > 0) {
+            if (_snprintf_s(plain, _TRUNCATE, "data%s", rest) > 0) {
                 file = real_FOpen(pak, plain, mode, flags);
                 if (s_retries++ < 20) {
                     ModsLog("table dump: %s opened as %s: %s", name, plain, file ? "yes" : "no");
@@ -279,11 +279,14 @@ void StampPaks(const std::wstring& folder, const std::wstring& relative, unsigne
     FindClose(search);
 }
 
-/// The folder of the client, the parent of bin64.
+/// The folder of the client, the parent of bin64; empty if the path of the client cannot be had whole.
 std::wstring ClientRoot() {
-    wchar_t path[MAX_PATH];
-    DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-    std::wstring root(path, length);
+    std::wstring root(32768, L'\0');
+    DWORD length = GetModuleFileNameW(nullptr, root.data(), (DWORD)root.size());
+    if (length == 0 || length >= root.size()) {
+        return std::wstring();
+    }
+    root.resize(length);
     for (int up = 0; up < 2 && root.rfind(L'\\') != std::wstring::npos; up++) {
         root.resize(root.rfind(L'\\'));
     }
@@ -405,6 +408,9 @@ enum class DumpState { Current, Invalidated, Unavailable };
 
 DumpState PrepareDumps() {
     std::wstring root = ClientRoot();
+    if (root.empty()) {
+        return DumpState::Unavailable; // nothing is deleted under a folder that is not the client's
+    }
     unsigned long long hash = 0xCBF29CE484222325ull;
     int count = 0;
     StampPaks(root + L"\\Data", L"Data\\", hash, count);

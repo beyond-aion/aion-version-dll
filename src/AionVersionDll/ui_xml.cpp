@@ -100,7 +100,8 @@ private:
             return false;
         }
         if (kind & 2) {
-            if (!ReadVarint(data, size, at, count)) {
+            // each takes two bytes at least, so a broken count fails here instead of asking for gigabytes
+            if (!ReadVarint(data, size, at, count) || count > (size - at) / 2) {
                 return false;
             }
             node.attributes.resize(count);
@@ -115,7 +116,7 @@ private:
             return false;
         }
         if (kind & 4) {
-            if (!ReadVarint(data, size, at, count)) {
+            if (!ReadVarint(data, size, at, count) || count > (size - at) / 2) {
                 return false;
             }
             node.children.resize(count);
@@ -585,7 +586,7 @@ static __int64 __fastcall zzLoadXmlFile(void* document, const char* path) {
 
 static __int64 __fastcall zzParseBinaryXml(void* document, XmlBuffer* buffer) {
     const char* path = t_loadingPath;
-    if (!path || !IsEditedFile(path)) {
+    if (!path || !buffer || !buffer->data || buffer->size < 3 || !IsEditedFile(path)) {
         return real_ParseBinaryXml(document, buffer);
     }
     XmlNode root;

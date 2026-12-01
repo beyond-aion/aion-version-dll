@@ -146,7 +146,7 @@ static DWORD AdapterMemory() {
 /// The video memory of the stored report comes from the report alone; without it the client stores 0, and 5.x clients then judge the
 /// computer as a weak one and lower the graphics, the screen size first. The value stored before stays, or the adapter's when there is none.
 static LSTATUS WINAPI zzRegSetValueExA(HKEY key, LPCSTR name, DWORD reserved, DWORD type, const BYTE* data, DWORD size) {
-    if (s_dxDiagSkipped && name && type == REG_DWORD && size == 4 && *(const DWORD*)data == 0 && _stricmp(name, "Display0.dedi_video_memory") == 0) {
+    if (s_dxDiagSkipped && name && data && type == REG_DWORD && size == 4 && *(const DWORD*)data == 0 && _stricmp(name, "Display0.dedi_video_memory") == 0) {
         DWORD stored = 0, storedSize = sizeof(stored);
         if (RegQueryValueExA(key, name, nullptr, nullptr, (BYTE*)&stored, &storedSize) == ERROR_SUCCESS && stored) {
             return ERROR_SUCCESS;
