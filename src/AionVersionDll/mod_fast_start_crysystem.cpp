@@ -488,16 +488,24 @@ static size_t __fastcall zzTreeWrite(void* tree, BYTE* out) {
     return own ? WriteFolder(own->root, out) : real_TreeWrite(tree, out);
 }
 
+/// The real MakeCache with own as the tree of its thread, cleared however it ends: ZipDir's errors are C++ exceptions, which pass through
+/// this DLL (built without unwinding) and would leave s_pakTree pointing into a dead frame. own's arena is lost then, on a broken archive only.
+static void* MakeCacheWith(PakTree* own, void* factory, void* cache, void* path, void* arg4) {
+    s_pakTree = own;
+    __try {
+        return real_MakeCache(factory, cache, path, arg4);
+    } __finally {
+        s_pakTree = nullptr;
+    }
+}
+
 static void* __fastcall zzMakeCache(void* factory, void* cache, void* path, void* arg4) {
     if (s_pakTree) {
         return real_MakeCache(factory, cache, path, arg4);
     }
     PakTree own;
     own.tree = (BYTE*)factory + s_pakTreeAt;
-    s_pakTree = &own;
-    void* result = real_MakeCache(factory, cache, path, arg4);
-    s_pakTree = nullptr;
-    return result;
+    return MakeCacheWith(&own, factory, cache, path, arg4);
 }
 
 struct CallSite {
