@@ -472,6 +472,8 @@ static HRESULT STDMETHODCALLTYPE zzReset(IDirect3DDevice9* device, D3DPRESENT_PA
 }
 
 static std::atomic<IDirect3DDevice9*> s_device = nullptr;
+// the thread that made the device and renders with it; KeepOverlayHooks runs from the message hooks of every thread
+static DWORD s_deviceThread = 0;
 
 static ULONG STDMETHODCALLTYPE zzRelease(IDirect3DDevice9* device) {
     ULONG references = real_Release(device);
@@ -483,10 +485,11 @@ static ULONG STDMETHODCALLTYPE zzRelease(IDirect3DDevice9* device) {
 
 /// Puts the text's Present, Reset and Release into the device's method table again when something else wrote over them, and keeps what
 /// it wrote as the methods to call on. RivaTuner gives the device its own copy of the table and later restores the methods of
-/// d3d9.dll in it, so a hook placed once, in the table or in the code of d3d9.dll, stops being called.
+/// d3d9.dll in it, so a hook placed once, in the table or in the code of d3d9.dll, stops being called. Only on the device's thread: on
+/// another one the device could be released meanwhile, or the table written twice at once.
 void KeepOverlayHooks() {
     IDirect3DDevice9* device = s_device;
-    if (!device) {
+    if (!device || GetCurrentThreadId() != s_deviceThread) {
         return;
     }
     void** vtable = *(void***)device;
@@ -520,6 +523,7 @@ static HRESULT STDMETHODCALLTYPE zzCreateDevice(IDirect3D9* d3d, UINT adapter, D
     HRESULT result = real_CreateDevice(d3d, adapter, type, window, flags, params, device);
     ModsLog("overlay: CreateDevice type=%d flags=%08lx windowed=%d result=%08lx", type, flags, params ? params->Windowed : -1, result);
     if (SUCCEEDED(result) && *device && !s_device) {
+        s_deviceThread = GetCurrentThreadId();
         s_device = *device;
         KeepOverlayHooks();
         HookWindow(params && params->hDeviceWindow ? params->hDeviceWindow : window);
