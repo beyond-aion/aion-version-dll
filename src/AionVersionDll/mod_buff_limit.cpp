@@ -868,9 +868,14 @@ static void __fastcall zzFillSlot(BYTE* window, __int64 buffs, __int64 icon, __i
     __int64 a8, __int64 a9) {
     int kind = (int)buffs ? 0 : 1;
     int i = (int)index;
-    SlotTable* table = i >= s_count.clientSlots[kind] && i < MAX_EFFECTS ? TableOf(window) : nullptr;
-    if (!table || !table->slots[kind][i]) {
+    if (i < s_count.clientSlots[kind]) {
         real_FillSlot(window, buffs, icon, index, a5, a6, a7, a8, a9);
+        return;
+    }
+    // past the client's slots only a slot of the window's own table can be filled, the client's array ends there. Without one (a UI file
+    // without the added slots, another window than the table's) the effect stays unshown
+    SlotTable* table = i < MAX_EFFECTS ? TableOf(window) : nullptr;
+    if (!table || !table->slots[kind][i]) {
         return;
     }
     BYTE** first = (BYTE**)(window + s_count.arrays[kind]);
