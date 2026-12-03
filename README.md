@@ -116,7 +116,7 @@ DXVK can be tweaked via an optional config file. See below for recommended setti
 This version supports only the 64-bit client (`bin64`). If you need `version.dll` for a 32-bit client (`bin32`), take it from [v2.0.1](https://github.com/beyond-aion/aion-version-dll/releases/tag/v2.0.1), the last release with a 32-bit build: copy `bin32/version.dll` from its `version-dll.zip` to the `bin32` folder of the game. It has the fixes of that release that apply to 32-bit clients and no mods, and gets no further updates.
 
 ## ⚙️ Recommended DXVK Configuration (optional)
-Create a file named `dxvk.conf` in the **game root directory** (NOT `bin64`). The options below are checked against DXVK 3.1.1.
+Create a file named `dxvk.conf` in the **game root directory** (NOT `bin64`). The options below are checked against DXVK 3.2.
 ```ini
 # Enable FPS counter (different from the one the game client provides)
 # dxvk.hud = fps
