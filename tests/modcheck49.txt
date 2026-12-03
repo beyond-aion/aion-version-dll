@@ -50,7 +50,7 @@
         stat_precision       applied            Game.dll+8001D4              writes 6/6, hooks 2/2, searches 5, misses 0, ambiguous 0
         quest_targets        not_applicable     -                            writes 0/0, hooks 0/0, searches 2, misses 1, ambiguous 0
         move_reports         applied            Game.dll+1BE29               writes 3/3, hooks 0/0, searches 3, misses 0, ambiguous 0
-        others_snap          applied            Game.dll+24C954              writes 9/9, hooks 1/1, searches 4, misses 0, ambiguous 0
+        others_snap          applied            Game.dll+24C954              writes 9/9, hooks 1/1, searches 5, misses 0, ambiguous 0
         ui_scale             not_found          -                            writes 0/0, hooks 0/0, searches 4, misses 2, ambiguous 0
         multi_client         applied            Game.dll+12F0AE              writes 1/1, hooks 0/0, searches 2, misses 0, ambiguous 0
         skip_agreement       applied            Game.dll+31F0BD              writes 1/1, hooks 0/0, searches 1, misses 0, ambiguous 0
