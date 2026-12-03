@@ -57,9 +57,12 @@ ReportPlaces LocateReports(HMODULE game) {
 
 /// Running freely the prediction stays close and nothing changes. Running into a wall or along a pillar it runs away at the
 /// running speed: at 8.6 m/s, 1 m and 150 ms give one report per 0.23 s and let the reported path stray up to 1 m from the
-/// real one; 0.5 m and 50 ms give one per 0.06 s. The values are fixed rather than settings: they keep the path the server checks
-/// within half a meter at a packet rate the server takes, and lower ones only send more packets.
-constexpr DWORD REPORT_WINDOW_MS = 50;  // the client: 150
+/// real one; 0.5 m gives one per 0.06 s, which a window up to 58 ms does not hold back further. The window also holds back the
+/// start of a run: others' clients start the character that much later and then draw him behind by the window times his speed,
+/// 1.5 m at 10 m/s with the client's 150 ms. 20 ms leaves 0.2 m; measured on 04.12, it sent 2 reports a second running straight
+/// and at most 10 turning, as 50 ms did. The values are fixed rather than settings: they keep the path the server checks within
+/// half a meter at a packet rate the server takes, and lower ones only send more packets.
+constexpr DWORD REPORT_WINDOW_MS = 20;  // the client: 150
 constexpr float REPORT_DISTANCE = 0.5f;  // meters, the client: 1
 constexpr float REPORT_TURN_DEGREES = 15;  // the client: 30
 
