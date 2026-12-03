@@ -131,6 +131,10 @@ struct Settle {
     bool hasVector = false, hasStopPoint = false, hasCarrier = false;
     int mask = 0;
     INT64 a7 = 0, a8 = 0, a9 = 0;
+    // the last move packet's speed, given to the copy once it flies without a goal (see FlyAtPacketSpeed)
+    bool fly = false;
+    bool flySeenAir = false;
+    float flySpeed[2] = {};
 };
 static bool s_stopSnapped = false; // the stop being handled put the character there out of the air
 static bool s_stopLetFall = false; // the stop being handled leaves the character to come down on the point by itself
@@ -226,6 +230,27 @@ static void StopPhysics(void* entity) {
     }
 }       // the snap leaves the speed it flew with, held there until the client sees it on the ground
 
+/// pe_action_move (type 1) with iJump 3: sets the speed to the packet's across, the vertical one kept. True once set.
+static bool SetFlightSpeed(void* entity, const float across[2]) {
+    void* living = LivingEntity(entity);
+    float speed[3], ground;
+    if (!living || !LivingStatus(living, speed, &ground)) {
+        return false;
+    }
+    float have = sqrtf(speed[0] * speed[0] + speed[1] * speed[1]);
+    float want = sqrtf(across[0] * across[0] + across[1] * across[1]);
+    if (fabsf(have - want) > 0.05f * max(want, 1.0f)) {
+        alignas(16) float move[8] = {};
+        ((int*)move)[0] = 1;
+        move[1] = across[0];
+        move[2] = across[1];
+        move[3] = speed[2];
+        ((int*)move)[4] = 3;
+        (*(int(__fastcall***)(void*, void*, int))living)[4](living, move, 0);
+    }
+    return true;
+}
+
 /// IEntity::GetPos(bWorld), slot 1 of the entity; trusted only once it agreed with the position the client hands the snap check.
 static const float* EntityPosition(void* entity) {
     return (*(const float* (__fastcall***)(void*, bool))entity)[1](entity, true);
@@ -252,6 +277,12 @@ static void __fastcall zzRecvMove(BYTE* self, const float* position, float headi
         real_RecvMove(self, position, heading, vector, point, mask, a7, a8, a9, a10);
     }
     s_receiving = nullptr;
+    settle.fly = (mask & 0xE0) == 0xC0 && vector != nullptr;
+    settle.flySeenAir = false;
+    if (settle.fly) {
+        settle.flySpeed[0] = vector[0];
+        settle.flySpeed[1] = vector[1];
+    }
     if (stop && s_stopLetFall && settle.entity) {
         __try {
             DropStraight(settle.entity); // it comes down on the stop point instead of flying on past it
@@ -303,10 +334,49 @@ static void __fastcall zzRecvMove(BYTE* self, const float* position, float headi
     }
 }
 
+/// Flying at the packet's speed. On a move packet the client sends the copy to the packet's position plus half a second of its vector, at
+/// the speed that gets it there in that half second: the packet's own plus what the copy lags behind (x1.3 on average, 9 -> 13 m/s,
+/// 03.12). On the ground the copy slows to its own speed once the goal is reached; in the air the client drops the goal and the copy
+/// flies on with the speed it has, nothing steering it, and comes down 0.5-1 m past the player, whose landing then walks it back
+/// facing forward. The lag is made up by the time the goal is dropped, so from then on the copy flies at the packet's speed; a move
+/// packet that comes in while the copy is in the air (the client drops its goal at once) gives it that one's. Once per packet.
+static bool s_fly48 = false; // the state at +0x2DC and the goal flags at +0xB50 are known in 4.8 only
+static void FlyAtPacketSpeed(BYTE* self, Settle& settle) {
+    __try {
+        if (!settle.entity || !settle.verified || *(void**)(self + 8) != settle.entity) {
+            settle.fly = false;
+            return;
+        }
+        int state = *(int*)(self + 0x2DC);
+        bool inAir = state == 3 || state == 4;
+        if (!inAir) {
+            if (settle.flySeenAir) {
+                settle.fly = false; // landed; a fall later on is not this packet's
+            }
+            return;
+        }
+        settle.flySeenAir = true;
+        if (*(unsigned*)(self + 0xB50) & 8) {
+            return; // the client still steers it to the goal
+        }
+        if (SetFlightSpeed(settle.entity, settle.flySpeed)) {
+            settle.fly = false;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        settle.fly = false;
+    }
+}
+
 static void __fastcall zzCharUpdate(BYTE* self) {
     real_CharUpdate(self);
     auto it = s_settle.find(self);
-    if (it == s_settle.end() || !it->second.active) {
+    if (it == s_settle.end()) {
+        return;
+    }
+    if (it->second.fly && s_fly48) {
+        FlyAtPacketSpeed(self, it->second);
+    }
+    if (!it->second.active) {
         return;
     }
     Settle& settle = it->second;
@@ -459,6 +529,7 @@ struct SnapPlaces {
     // the jumps that keep the height in the air, to become nops
     std::vector<CodePatch> heightJumps;
     bool client5 = false;
+    bool client48 = false; // 4.8: the state at +0x2DC, a jump kept by test ebx, ebx
     // the vtable of CharacterObject, the class of other characters, and the slots of its update and of the move packet handler
     void** charVtable = nullptr;
     int recvSlot = -1;
@@ -547,6 +618,7 @@ SnapPlaces LocateSnap(HMODULE game) {
         // the move also keeps the height at the start of a jump: test ebx, ebx; jne (4.8) or test r14d, r14d; jne (4.6)
         if (check[16] == 0x85 && check[17] == 0xDB && check[18] == 0x75) {
             places.heightJumps.push_back(PlanPatch(check + 18, NOPS, 2));
+            places.client48 = *(DWORD*)(check + 2) == 0x2DC;
         } else if (check[16] == 0x45 && check[17] == 0x85 && check[18] == 0xF6 && check[19] == 0x75) {
             places.heightJumps.push_back(PlanPatch(check + 19, NOPS, 2));
         }
@@ -582,7 +654,9 @@ void ApplySnap(const SnapPlaces& places) {
             for (int i = 0; i < 2; i++) {
                 ok &= PatchMemory(&places.charVtable[slots[i]], &hooks[i], sizeof(void*));
             }
-            ModsLog("others snap: walking others to where they stopped (vtable %p, handler in slot %d)", places.charVtable, places.recvSlot);
+            s_fly48 = places.client48;
+            ModsLog("others snap: walking others to where they stopped (vtable %p, handler in slot %d)%s", places.charVtable, places.recvSlot,
+                s_fly48 ? ", jumps flown at the packet's speed" : "");
         } else {
             ModsLog("others snap: CharacterObject vtable not found (%p), no walk to the stop point", places.charVtable);
         }
