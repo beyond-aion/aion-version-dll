@@ -37,7 +37,7 @@ static const Setting SETTINGS[] = {
     { L"AntiAfk", L"Enabled", Setting::Bool, &g_modsConfig.antiAfk, 0 },
     { L"AntiAfk", L"NoSessionTimeout", Setting::Bool, &g_modsConfig.noSessionTimeout, 0 },
     { L"Ping", L"OverlayMode", Setting::Int, &g_modsConfig.pingOverlayMode, 0, 0, 2 },
-    { L"Ping", L"Interval", Setting::Int, &g_modsConfig.pingInterval, 3000, 500, 60000 },
+    { L"Ping", L"Interval", Setting::Int, &g_modsConfig.pingInterval, 1000, 500, 60000 },
     // the start of the base line, one line below the frame rate of the DXVK HUD
     { L"Ping", L"X", Setting::Int, &g_modsConfig.pingX, 8, 0, 16384 },
     { L"Ping", L"Y", Setting::Int, &g_modsConfig.pingY, 48, 0, 16384 },
@@ -99,7 +99,7 @@ static const InstallEntry GAME_MODS[] = {
     { "chat_time", [] { return Config().chatTimeFormat != 0; }, InstallChatTime },
     { "anti_afk", [] { return Config().antiAfk; }, InstallAntiAfk },
     { "session_timeout", [] { return Config().noSessionTimeout; }, InstallSessionTimeout },
-    { "ping", [] { return Config().pingOverlayMode != 0; }, InstallPing },
+    { "ping", [] { return Config().pingOverlayMode != 0 || Config().othersSnap; }, InstallPing },
     { "macro_limit", [] { return Config().macroLimit != 0; }, InstallMacroLimit },
     { "buff_limit", BuffsEnabled, InstallBuffLimit },
     { "stat_precision", [] { return Config().statPrecision; }, InstallStatPrecision },

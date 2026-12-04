@@ -5,6 +5,7 @@
 #include "install_report.h"
 #include "module_load.h"
 #include <unordered_map>
+#include "ping.h"
 
 namespace {
 
@@ -138,6 +139,7 @@ struct Settle {
     bool fly = false;
     bool flySeenAir = false;
     float flySpeed[2] = {};
+    float runSpeed = 0; // m/s across of its last move packet with a vector on the ground, for the lead of a point move
 };
 static bool s_stopSnapped = false; // the stop being handled put the character there out of the air
 static bool s_stopLetFall = false; // the stop being handled leaves the character to come down on the point by itself
@@ -261,11 +263,71 @@ static const float* EntityPosition(void* entity) {
 
 /// No snap at the start of another character's jump: putting the entity where the jump started, right after the client set the jump up,
 /// takes the jump away (the copy then runs to its goal on the ground; 22 of 23 jumps at 60 fps, 30.11).
+/// Leading a running character by the round trip. Its move packet was sent when the player was there; it reaches this client the trip from his
+/// client to the server and from the server here later, and the copy starts only then and runs at his speed, so it stays behind by that
+/// time of his speed: 1.1 m at 12 m/s and a 60 ms ping, against 0.3 m with no ping (04.12). The packet's position is moved on by its
+/// speed for this client's round trip before the client takes it; the client walks the copy there at its catch-up speed, without a jump,
+/// and the snap check compares with the same point. That leaves 0.65-0.75 m at 12 m/s and 60 ms, close to where the server has the
+/// player: it hears of him the trip from his client and the report window later. On stops the copy is still 0.4 m short of the stop
+/// point when the stop arrives (19 stops, 04.12). On the ground only: a jump, a glide and a stop keep their position. A point move (a
+/// click) has no vector: it is led by the speed of the character's last packet with one, and not past the point.
+constexpr float LEAD_MAX_SECONDS = 0.3f;
+
+static const float* LeadPosition(Settle& settle, const float* position, const float* vector, const float* point, int mask, float out[3]) {
+    if (!position || (mask & 0x80) == 0 || (mask & 0x04) != 0) {
+        return position;
+    }
+    float across[2];
+    bool pointMove = false;
+    if (vector && (vector[0] != 0 || vector[1] != 0)) {
+        if (vector[2] > 0.01f || vector[2] < -0.01f) {
+            return position; // a jump or a fall
+        }
+        across[0] = vector[0];
+        across[1] = vector[1];
+        settle.runSpeed = sqrtf(vector[0] * vector[0] + vector[1] * vector[1]);
+    } else if (point && settle.runSpeed > 0) {
+        float dx = point[0] - position[0], dy = point[1] - position[1];
+        float length = sqrtf(dx * dx + dy * dy);
+        if (length < 0.5f) {
+            return position;
+        }
+        across[0] = dx / length * settle.runSpeed;
+        across[1] = dy / length * settle.runSpeed;
+        pointMove = true;
+    } else {
+        return position;
+    }
+    int ping = GetLeadPingMs();
+    if (ping <= 0) {
+        return position;
+    }
+    float seconds = min(ping / 1000.0f, LEAD_MAX_SECONDS);
+    if (pointMove) {
+        // not past the point it runs to
+        float dx = point[0] - position[0], dy = point[1] - position[1];
+        float room = sqrtf(dx * dx + dy * dy) - 0.2f;
+        float step = sqrtf(across[0] * across[0] + across[1] * across[1]) * seconds;
+        if (room <= 0) {
+            return position;
+        }
+        if (step > room) {
+            seconds *= room / step;
+        }
+    }
+    out[0] = position[0] + across[0] * seconds;
+    out[1] = position[1] + across[1] * seconds;
+    out[2] = position[2];
+    return out;
+}
+
 static void __fastcall zzRecvMove(BYTE* self, const float* position, float heading, const float* vector, const float* point, int mask, INT64 a7,
     INT64 a8, INT64 a9, INT64 a10) {
     // a move (POSITION) ends any walk-in, a stop or a fall report (no POSITION, no glide) starts one
     bool stop = (mask & 0x80) == 0 && (mask & 0x04) == 0;
     Settle& settle = s_settle[self];
+    float led[3];
+    position = LeadPosition(settle, position, vector, point, mask, led);
     settle.active = false;
     s_receiving = self;
     s_receivingStop = stop;

@@ -1,6 +1,7 @@
 #include "mods.h"
 #include "ping.h"
 #include <winsock2.h>
+#include <algorithm>
 #include <atomic>
 #include <detours/detours.h>
 #include "install_report.h"
@@ -33,6 +34,11 @@ static std::atomic<LONGLONG> s_sentAt = 0;
 static LARGE_INTEGER s_frequency;
 
 static std::atomic<LONG> s_lastPingMs = -1;
+// the last round trips measured, for the lead of [OthersPosition]: their median, so one late answer does not throw others ahead
+static constexpr int LEAD_SAMPLES = 5;
+static LONG s_samples[LEAD_SAMPLES] = {};
+static int s_sampleCount = 0, s_sampleNext = 0;
+static std::atomic<LONG> s_leadPingMs = -1;
 
 static std::atomic<bool> s_pingOverlayToggled = false;
 static int s_pingResponseCount = 0;
@@ -135,8 +141,10 @@ static void PingTick() {
     if (!sendPingRequest || GetCurrentThreadId() != s_gameThreadId) {
         return;
     }
-    if (!IsPingOverlayVisible()) {
+    if (!IsPingOverlayVisible() && !(g_modsConfig.othersSnap && IsInWorld())) {
         s_lastPingMs = -1;
+        s_leadPingMs = -1;
+        s_sampleCount = 0;
         return;
     }
     ULONGLONG now = GetTickCount64();
@@ -171,7 +179,7 @@ static void __fastcall zzOnPingResponse(void* router, unsigned char serverType) 
             s_lost--;
         } else {
             // an answer to the player's own /ping command
-            if (s_pingResponseCount++ % 5 == 0) { // toggle once per 5 responses, as the client sends 5 packets
+            if (g_modsConfig.pingOverlayMode == 1 && s_pingResponseCount++ % 5 == 0) { // toggle once per 5 responses, as the client sends 5 packets
                 s_pingOverlayToggled = !s_pingOverlayToggled;
             }
             real_OnPingResponse(router, serverType);
@@ -181,7 +189,21 @@ static void __fastcall zzOnPingResponse(void* router, unsigned char serverType) 
     s_outstanding = 0;
     LONGLONG sentAt = s_sentAt;
     LONGLONG arrivedAt = s_answerArrivedAt;
-    s_lastPingMs = (LONG)((arrivedAt >= sentAt ? MillisBetween(sentAt, arrivedAt) : MillisSince(sentAt)) + 0.5);
+    LONG ping = (LONG)((arrivedAt >= sentAt ? MillisBetween(sentAt, arrivedAt) : MillisSince(sentAt)) + 0.5);
+    s_lastPingMs = ping;
+    s_samples[s_sampleNext] = ping;
+    s_sampleNext = (s_sampleNext + 1) % LEAD_SAMPLES;
+    if (s_sampleCount < LEAD_SAMPLES) {
+        s_sampleCount++;
+    }
+    LONG sorted[LEAD_SAMPLES];
+    memcpy(sorted, s_samples, sizeof(sorted));
+    std::sort(sorted, sorted + s_sampleCount);
+    s_leadPingMs = sorted[s_sampleCount / 2];
+}
+
+int GetLeadPingMs() {
+    return IsInWorld() ? (int)s_leadPingMs : -1;
 }
 
 static char __fastcall zzDispatchPacket(void* router, void* packet, void* a3, void* a4) {
