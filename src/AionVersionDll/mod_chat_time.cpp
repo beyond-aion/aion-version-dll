@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <wchar.h>
 #include <detours/detours.h>
+#include "install_report.h"
 
 // Message types below 73 are chat channels, which go through a text filter first; 203..205 are GM alerts that also go to the screen
 // center, which gets them without the time; from 206 on they are debug output.
@@ -90,7 +91,7 @@ static __int64 __fastcall zzChatAddChannelMessage(void* chat, int type, const wc
 /// Puts the time in front of a channel message once the filter is done with it.
 static __int64 __fastcall zzFilterChatText(void* filter, wchar_t* text, int size) {
     __int64 result = real_FilterChatText(filter, text, size);
-    if (s_prefixPending && text && size > 0) {
+    if (s_prefixPending && text && size > 0 && (size_t)size > s_prefixLength) {
         s_prefixPending = false;
         size_t length = wcsnlen(text, size);
         size_t kept = min(length, (size_t)size - 1 - s_prefixLength);
@@ -120,9 +121,7 @@ static __int64 __fastcall zzShowAlert(void* alerts, const wchar_t* text, __int64
 
 /// The function whose code loads the given string.
 static BYTE* FunctionUsing(HMODULE game, const char* text) {
-    const void* found = FindBytes(game, text, strlen(text) + 1);
-    BYTE* lea = found ? FindLeaTo(game, found) : nullptr;
-    return lea ? FunctionStart(lea) : nullptr;
+    return FindFunctionByString(game, text, strlen(text) + 1);
 }
 
 /// The channel function the message entry point hands channel messages over to: cmp edx, 73; ...; jge; call channel
@@ -151,8 +150,7 @@ static FilterChatText_t FindChatFilter(BYTE* channel) {
 
 /// The alert the message entry point shows GM alerts with: lea r9, [style]; ...; call
 static ShowAlert_t FindShowAlert(HMODULE game) {
-    const void* style = FindBytes(game, GM_ALERT_STYLE, sizeof(GM_ALERT_STYLE));
-    BYTE* lea = style ? FindLeaTo(game, style) : nullptr;
+    BYTE* lea = FindStringLea(game, GM_ALERT_STYLE);
     for (BYTE* p = lea; p && p < lea + 0x40; p++) {
         if (p[0] == 0xE8) {
             BYTE* target = ResolveRip(p + 1, p + 5);
@@ -162,34 +160,64 @@ static ShowAlert_t FindShowAlert(HMODULE game) {
     return nullptr;
 }
 
-void InstallChatTime(HMODULE game) {
+namespace {
+
+struct Place {
+    bool builtIn = false; // the client shows the time itself
+    BYTE* addMessage = nullptr;
+    BYTE* channel = nullptr; // nullptr unless the filter was found too
+    BYTE* filter = nullptr;
+    BYTE* alert = nullptr;
+};
+
+Place Locate(HMODULE game) {
+    Place place;
     // 5.x clients can show the time themselves, set per chat tab
     static const wchar_t BUILT_IN_TIME[] = L"[color:(%s);%f %f %f] %s";
     if (FindBytes(game, BUILT_IN_TIME, sizeof(BUILT_IN_TIME))) {
-        ModsLog("chat time: the client has its own");
-        return;
+        place.builtIn = true;
+        return place;
     }
     // the message entry point also shows GM alerts on screen
-    real_ChatAddMessage = (ChatAddMessage_t)FunctionUsing(game, GM_ALERT_STYLE);
-    BYTE* channel = real_ChatAddMessage ? FindChannelFunction((BYTE*)real_ChatAddMessage) : nullptr;
-    real_FilterChatText = channel ? FindChatFilter(channel) : nullptr;
+    place.addMessage = FunctionUsing(game, GM_ALERT_STYLE);
+    BYTE* channel = place.addMessage ? FindChannelFunction(place.addMessage) : nullptr;
+    place.filter = channel ? (BYTE*)FindChatFilter(channel) : nullptr;
     // the filter puts the time in, so without it the channel function is left to the entry point as before
-    real_ChatAddChannelMessage = real_FilterChatText && InModule(game, channel, 16) ? (ChatAddMessage_t)channel : nullptr;
-    real_ShowAlert = real_ChatAddMessage ? FindShowAlert(game) : nullptr;
+    place.channel = place.filter && InModule(game, channel, 16) ? channel : nullptr;
+    place.alert = place.addMessage ? (BYTE*)FindShowAlert(game) : nullptr;
+    return place;
+}
+
+void Apply(const Place& place) {
+    if (place.builtIn) {
+        ModsLog("chat time: the client has its own");
+        ReportStatus(InstallStatus::NotApplicable);
+        return;
+    }
+    real_ChatAddMessage = (ChatAddMessage_t)place.addMessage;
+    real_ChatAddChannelMessage = (ChatAddMessage_t)place.channel;
+    real_FilterChatText = (FilterChatText_t)place.filter;
+    real_ShowAlert = (ShowAlert_t)place.alert;
     ModsLog("chat time: add=%p channel=%p filter=%p alert=%p", real_ChatAddMessage, real_ChatAddChannelMessage, real_FilterChatText,
         real_ShowAlert);
     if (!real_ChatAddMessage) {
         return;
     }
     if (real_ShowAlert) {
-        DetourAttach(&(PVOID&)real_ShowAlert, zzShowAlert);
+        AttachHook(&(PVOID&)real_ShowAlert, zzShowAlert);
     }
-    DetourAttach(&(PVOID&)real_ChatAddMessage, zzChatAddMessage);
+    AttachHook(&(PVOID&)real_ChatAddMessage, zzChatAddMessage);
     if (real_ChatAddChannelMessage) {
-        DetourAttach(&(PVOID&)real_ChatAddChannelMessage, zzChatAddChannelMessage);
+        AttachHook(&(PVOID&)real_ChatAddChannelMessage, zzChatAddChannelMessage);
     }
     SetChatLogFilter(SkipChatTime);
     if (real_FilterChatText) {
-        DetourAttach(&(PVOID&)real_FilterChatText, zzFilterChatText);
+        AttachHook(&(PVOID&)real_FilterChatText, zzFilterChatText);
     }
+}
+
+} // namespace
+
+void InstallChatTime(HMODULE game) {
+    LocateThenApply(game, Locate, Apply);
 }

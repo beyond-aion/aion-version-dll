@@ -1,10 +1,12 @@
 #include "code_patch.h"
 #include "module_load.h"
 #include "mods_log.h"
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <vector>
 #include <detours/detours.h>
+#include "install_report.h"
 
 // The High Quality engine shades each point light in a screen rectangle around it. The renderer takes that rectangle from the two corners
 // of a square of the light's radius facing the camera through the light's center, which is smaller than the light's sphere on screen
@@ -63,10 +65,16 @@ static bool __fastcall LightRect(void* self, Renderer* renderer, const BYTE* lig
         right = (float)screenWidth;
         bottom = (float)screenHeight;
     }
-    *x = (int)max(left, 0.0f);
-    *y = (int)max(top, 0.0f);
-    *width = min((int)(right - left) + 1, screenWidth);
-    *height = min((int)(bottom - top) + 1, screenHeight);
+    // within the screen: a light partly beside it gets the part on it, one wholly beside it a pixel wide strip at its edge
+    float lastX = (float)max(screenWidth - 1, 0), lastY = (float)max(screenHeight - 1, 0);
+    left = std::clamp(left, 0.0f, lastX);
+    right = std::clamp(right, left, lastX);
+    top = std::clamp(top, 0.0f, lastY);
+    bottom = std::clamp(bottom, top, lastY);
+    *x = (int)left;
+    *y = (int)top;
+    *width = (int)right - *x + 1;
+    *height = (int)bottom - *y + 1;
     return true;
 }
 
@@ -147,38 +155,66 @@ static bool ReadLayout(const BYTE* start, const BYTE* end, const BYTE* check, La
     return false;
 }
 
-static void InstallLightRectFix(HMODULE renderer) {
+namespace {
+
+/// The functions to replace, one for the point lights and one for the air light, and those left alone for another layout.
+struct Place {
+    BYTE* functions[2] = {};
+    int count = 0;
+    Layout layout;
+    std::vector<BYTE*> otherLayouts;
+};
+
+Place Locate(HMODULE renderer) {
+    Place place;
     // the depth test of the first projected corner: comiss xmm7, xmm0; ja fail; movss xmm6, [1.0]; comiss xmm0, xmm6; ja fail
     std::vector<BYTE*> checks = FindAllPatterns(renderer, "0F 2F F8 0F 87 ?? ?? ?? ?? F3 0F 10 35 ?? ?? ?? ?? 0F 2F C6 0F 87");
-    // one for the point lights and one for the air light
-    static PVOID targets[2];
-    DetourTransactionBegin();
-    DetourUpdateThread(GetCurrentThread());
-    int hooked = 0;
     for (BYTE* check : checks) {
         BYTE* function = FunctionStart(check);
         Layout layout;
-        if (!function || hooked == _countof(targets) || !ReadLayout(function, FunctionBodyEnd(function, 0x1000), check, &layout)) {
+        if (!function || place.count == _countof(place.functions) || !ReadLayout(function, FunctionBodyEnd(function, 0x1000), check, &layout)) {
             continue;
         }
         // both functions are replaced by the same one, which knows a single layout
-        if (hooked && !(layout == s_layout)) {
-            ModsLog("light rect fix: %p has another layout, left alone", function);
+        if (place.count && !(layout == place.layout)) {
+            place.otherLayouts.push_back(function);
             continue;
         }
-        s_layout = layout;
-        targets[hooked] = function;
-        if (DetourAttach(&targets[hooked], LightRect) == NO_ERROR) {
-            ModsLog("light rect fix: hooked at %p (renderer %X %X %X, light %X %X)", function, layout.width, layout.height, layout.project,
-                layout.position, layout.radius);
+        place.layout = layout;
+        place.functions[place.count++] = function;
+    }
+    return place;
+}
+
+void Apply(const Place& place) {
+    static PVOID targets[2];
+    DetourTransactionBegin();
+    DetourUpdateThread(GetCurrentThread());
+    s_layout = place.layout;
+    int hooked = 0;
+    for (int i = 0; i < place.count; i++) {
+        targets[hooked] = place.functions[i];
+        if (AttachHook(&targets[hooked], LightRect) == NO_ERROR) {
+            ModsLog("light rect fix: hooked at %p (renderer %X %X %X, light %X %X)", place.functions[i], s_layout.width, s_layout.height,
+                s_layout.project, s_layout.position, s_layout.radius);
             hooked++;
         }
     }
-    DetourTransactionCommit();
+    for (BYTE* function : place.otherLayouts) {
+        ModsLog("light rect fix: %p has another layout, left alone", function);
+    }
+    CommitHooks();
     if (!hooked) {
         ModsLog("light rect fix: not found");
     }
 }
+
+void InstallLightRectFix(HMODULE renderer) {
+    InstallScope scope("light_rect_fix");
+    LocateThenApply(renderer, Locate, Apply);
+}
+
+} // namespace
 
 void InstallLightRectFixOnLoad() {
     OnModuleLoad(L"XRenderD3D9.dll", InstallLightRectFix, true);

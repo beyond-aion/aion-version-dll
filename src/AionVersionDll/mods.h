@@ -22,6 +22,9 @@ struct ModsConfig {
     int ownBuffColumns;
     bool statPrecision;
     bool questTargets;
+    bool moveReports;
+    bool othersSnap;
+    bool noSlopeBounce;
     bool multiClient;
     bool skipAgreement;
     bool skipTypedConfirm;
@@ -29,12 +32,21 @@ struct ModsConfig {
     int largeGlyphFrom; // pixel height
     int fastStart; // FAST_START_*
     bool mimalloc;
+    int animationLod; // meters, 0 = off
     bool plainSystemCfg;
 };
 
 enum { FAST_START_OFF, FAST_START_SHOW_LOGO, FAST_START_FULL };
 
+/// The clients give fonts taller than 32 pixels the larger glyph cells.
+constexpr int CLIENT_LARGE_GLYPH_FROM = 33;
+
 extern ModsConfig g_modsConfig;
+
+/// [Debug] FrameStat: seconds between the frame time lines in version.log, 0 = off (profiler.cpp, called from the overlay's Present).
+extern int g_frameStatSeconds;
+void FrameStatBeforePresent(LARGE_INTEGER& before);
+void FrameStatAfterPresent(const LARGE_INTEGER& before);
 
 /// The idle check, which compares the time since the last input against the idle limit (901652 = STR_MSG_AUTO_DISCONNECTED).
 BYTE* FindIdleCheck(HMODULE module);
@@ -45,12 +57,22 @@ bool IsInWorld();
 
 /// Must be called inside an open Detours transaction.
 void InstallMods();
+/// [Debug] DumpModules: images of the client's modules for modcheck; added before the fixes and mods, to come before their changes.
+void InstallModuleDumps();
 void InstallChatTime(HMODULE game);
-void InstallTimeouts(HMODULE game);
+/// Raises the idle limit of the client out of reach.
+void InstallAntiAfk(HMODULE game);
+/// Turns off the 26-hour session limit.
+void InstallSessionTimeout(HMODULE game);
 void InstallPing(HMODULE game);
 void InstallMacroLimit(HMODULE game);
 void InstallBuffLimit(HMODULE game);
-void InstallBuffSlots(HMODULE game, bool uiXml);
+/// Up to 64 buffs and debuffs in the own windows and the target window, once the UI XML hooks are in place.
+void InstallBuffCount(HMODULE game, bool uiXml);
+/// The configured columns of the own buff windows.
+void InstallOwnGrid(HMODULE game, bool uiXml);
+/// The configured columns of the target window, and its rows below the target of the target in 5.x.
+void InstallTargetGrid(HMODULE game);
 /// Also reads the text files that are valid UTF-8 as UTF-8. Returns whether the edits can be applied.
 bool InstallUiXml(HMODULE game);
 
@@ -73,6 +95,13 @@ struct XmlNode {
 void AddUiXmlEdit(const wchar_t* dialogName, void (*apply)(XmlNode& dialog));
 void InstallStatPrecision(HMODULE game);
 void InstallQuestTargets(HMODULE game);
+void InstallMoveReports(HMODULE game);
+void InstallOthersSnap(HMODULE game);
+/// No bounce off ground too steep to stand on, in CryPhysics.dll.
+void InstallSlopeBounce(HMODULE physics);
+/// Loads the largest tables of 4.x clients from the dumps the client keeps in Data/Dump.
+void InstallTableDump(HMODULE game);
+bool CanReuseLegacyTableDumps();
 void InstallUiScale(HMODULE game);
 void InstallMultiClient(HMODULE game);
 void InstallSkipAgreement(HMODULE game);
@@ -85,6 +114,7 @@ void InstallFastLoad(HMODULE game);
 /// mimalloc in place of the allocators of CrySystem.
 void InstallMimalloc();
 void InstallGlyphCells(HMODULE cryFont);
+void InstallAnimationLod(HMODULE animation);
 void InstallOverlay();
 /// Reads and saves system.cfg in plain text.
 void InstallPlainSystemCfg();
