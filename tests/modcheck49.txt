@@ -41,7 +41,6 @@
         color_tag_fix        not_applicable     -                            writes 0/0, hooks 0/0, searches 3, misses 0, ambiguous 0
         server_check_fix     applied            Game.dll+2BBEB7              writes 1/1, hooks 0/0, searches 1, misses 0, ambiguous 0
         pet_decoration_fix   applied            Game.dll+2B7B69              writes 1/1, hooks 0/0, searches 1, misses 0, ambiguous 0
-        legion_name_fix      applied            Game.dll+762A6               writes 2/2, hooks 0/0, searches 1, misses 0, ambiguous 0
         free_region_names_fix applied            Game.dll+76060               writes 4/4, hooks 4/4, searches 6, misses 0, ambiguous 0
         max_fps_fix          applied            Game.dll+F617                writes 1/1, hooks 0/0, searches 3, misses 0, ambiguous 0
         dxvk_frame_limit     applied            Game.dll+6C305               writes 1/1, hooks 0/0, searches 4, misses 0, ambiguous 0
