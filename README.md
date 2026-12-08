@@ -50,6 +50,12 @@ The DLL automatically applies fixes for the following problems:
 </details>
 
 <details>
+<summary><b>Legion names</b></summary>
+
+- on a Russian server (country code 7) a legion name may have spaces, as on the other servers; the hyphen stays refused, and the server still checks the name against its own pattern
+</details>
+
+<details>
 <summary><b>Pet decoration</b></summary>
 
 - 4.8 clients now show the decoration that was chosen when adopting the pet

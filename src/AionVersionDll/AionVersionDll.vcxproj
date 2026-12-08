@@ -140,6 +140,7 @@
     <ClCompile Include="import_calls.cpp" />
     <ClCompile Include="ip_fix.cpp" />
     <ClCompile Include="language_fix.cpp" />
+    <ClCompile Include="legion_name_fix.cpp" />
     <ClCompile Include="general_pass_light_fix.cpp" />
     <ClCompile Include="cube_map_fov_fix.cpp" />
     <ClCompile Include="flat_box_visibility_fix.cpp" />
