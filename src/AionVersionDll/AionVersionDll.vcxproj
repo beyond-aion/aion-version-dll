@@ -181,6 +181,7 @@
     <ClCompile Include="screenshot_fix.cpp" />
     <ClCompile Include="shader_fix.cpp" />
     <ClCompile Include="stack_fix_x64.cpp" />
+    <ClCompile Include="tick_count_fix.cpp" />
     <ClCompile Include="version.cpp" />
     <ClCompile Include="xigncode_fix.cpp" />
   </ItemGroup>

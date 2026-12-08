@@ -89,6 +89,7 @@ void InstallFullscreenFix();
 void InstallChatLogFix();
 void InstallCrashLog();
 void InstallReserveFix();
+void InstallTickCountFix();
 void InstallColorTagFix(HMODULE game);
 void InstallServerCheckFix(HMODULE game);
 void InstallPetDecorationFix(HMODULE game);
@@ -182,6 +183,7 @@ static const InstallEntry PROCESS_FIXES[] = {
     { "stack_fix", nullptr, [](HMODULE) { Install64BitStackFix(); } },
     { "crash_log", nullptr, [](HMODULE) { InstallCrashLog(); } },
     { "reserve_fix", nullptr, [](HMODULE) { InstallReserveFix(); } },
+    { "tick_count_fix", nullptr, [](HMODULE) { InstallTickCountFix(); } },
     { "light_rect_fix", nullptr, [](HMODULE) { InstallLightRectFixOnLoad(); } },
     { "general_pass_light_fix", nullptr, [](HMODULE) { InstallGeneralPassLightFixOnLoad(); } },
     { "cube_map_fov_fix", nullptr, [](HMODULE) { InstallCubeMapFovFixOnLoad(); } },

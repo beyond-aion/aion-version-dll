@@ -7,6 +7,7 @@
         stack_fix            applied            kernel32.dll+CF2C            writes 0/0, hooks 4/4, searches 0, misses 0, ambiguous 0
         crash_log            applied            kernelbase.dll+66080         writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
         reserve_fix          applied            ntdll.dll+EEE0               writes 0/0, hooks 2/2, searches 0, misses 0, ambiguous 0
+        tick_count_fix       applied            kernel32.dll+1FBF0           writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
         light_rect_fix       waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         general_pass_light_fix waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         cube_map_fov_fix     waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
