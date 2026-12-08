@@ -104,6 +104,8 @@ void InstallSlopeBounce(HMODULE physics);
 /// Loads the largest tables of 4.x clients from the dumps the client keeps in Data/Dump.
 void InstallTableDump(HMODULE game);
 bool CanReuseLegacyTableDumps();
+/// The tick_count_fix hook answers the client's wait for an unloading client with a later tick, this one by where the call returns to.
+void SetTickCountLaterReturn(BYTE* returnAddress);
 void InstallUiScale(HMODULE game);
 void InstallMultiClient(HMODULE game);
 void InstallSkipAgreement(HMODULE game);

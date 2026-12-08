@@ -3,7 +3,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-#include <intrin.h>
 #include <d3d9.h>
 #include <objbase.h>
 #include <dxgi.h>
@@ -21,18 +20,9 @@
 // Before it starts, the client waits until no closing client is unloading any more: it polls for a named mutex every 10 ms, but only
 // once the whole seconds of GetTickCount since the wait began exceed 2, so every start waits 2 to 3 seconds for nothing:
 // call GetTickCount (start); ... loop: call GetTickCount; ...; cmp esi, ebx (seconds, 2); jbe sleep; mov rcx, rdi; call poll
-// aion.bin checks its own code and stops with "File corrupted!" when it finds it changed, so GetTickCount answers 3 seconds later
-// to the call in the loop instead. A client that is really unloading is still waited for.
-
-static decltype(GetTickCount)* real_GetTickCount = GetTickCount;
-static std::atomic<BYTE*> s_waitTickReturn = nullptr;
-
-static DWORD WINAPI zzGetTickCount() {
-    DWORD now = real_GetTickCount();
-    // a protected call returns one byte further, past the byte it skips
-    size_t past = (BYTE*)_ReturnAddress() - s_waitTickReturn;
-    return s_waitTickReturn && past <= 1 ? now + 3000 : now;
-}
+// aion.bin checks its own code and stops with "File corrupted!" when it finds it changed, so the hook of GetTickCount answers 3 seconds
+// later to the call in the loop instead. A client that is really unloading is still waited for. That hook is the one of tick_count_fix:
+// a second Detours hook on GetTickCount would hide the first, which hid this wait and made every start 2 to 3 seconds longer.
 
 static BYTE* LocateUnloadWait(HMODULE exe) {
     static const char NAME[] = "AionUnloadMutex";
@@ -65,7 +55,7 @@ static BYTE* LocateUnloadWait(HMODULE exe) {
 
 /// Lets the hook of GetTickCount tell the call in the loop by where it returns to.
 static void ApplyUnloadWait(BYTE* call) {
-    s_waitTickReturn = call + 5;
+    SetTickCountLaterReturn(call + 5);
     ModsLog("fast start: unload wait at %p", call);
 }
 
@@ -620,7 +610,7 @@ static errno_t __cdecl zz_fopen_s(FILE** file, const char* name, const char* mod
     bool writing = name && mode && (mode[0] == 'w' || mode[0] == 'a');
     if (writing) {
         AcquireSRWLockShared(&s_missingLock);
-        bool missing = s_missingName == name && real_GetTickCount() - s_missingSince < 1000;
+        bool missing = s_missingName == name && GetTickCount() - s_missingSince < 1000;
         ReleaseSRWLockShared(&s_missingLock);
         if (missing && file) {
             *file = nullptr;
@@ -631,7 +621,7 @@ static errno_t __cdecl zz_fopen_s(FILE** file, const char* name, const char* mod
     if (writing && error == ENOENT) {
         AcquireSRWLockExclusive(&s_missingLock);
         s_missingName = name;
-        s_missingSince = real_GetTickCount();
+        s_missingSince = GetTickCount();
         ReleaseSRWLockExclusive(&s_missingLock);
     }
     return error;
@@ -647,7 +637,6 @@ void InstallFastStart() {
         AttachHook(&(PVOID&)real_RAND_poll, zzRAND_poll);
         ModsLog("fast start: RAND_poll hooked");
     }
-    AttachHook(&(PVOID&)real_GetTickCount, zzGetTickCount);
     if (!FindUnloadWait(ClientModule())) {
         CloseHandle(CreateThread(nullptr, 0, RetryUnloadWait, nullptr, 0, nullptr));
     }
