@@ -95,6 +95,7 @@ void InstallColorTagFix(HMODULE game);
 void InstallServerCheckFix(HMODULE game);
 void InstallPetDecorationFix(HMODULE game);
 void InstallLegionNameFix(HMODULE game);
+void InstallFreeRegionNamesFix(HMODULE game);
 void InstallMaxFpsFix(HMODULE game);
 void SetDxvkFrameLimitModule(HMODULE d3d9);
 void InstallDxvkFrameLimit(HMODULE game);
@@ -111,6 +112,7 @@ static const InstallEntry GAME_FIXES[] = {
     { "server_check_fix", nullptr, InstallServerCheckFix },
     { "pet_decoration_fix", nullptr, InstallPetDecorationFix },
     { "legion_name_fix", nullptr, InstallLegionNameFix },
+    { "free_region_names_fix", nullptr, InstallFreeRegionNamesFix },
     { "max_fps_fix", nullptr, InstallMaxFpsFix },
     { "dxvk_frame_limit", nullptr, InstallDxvkFrameLimit },
 };
