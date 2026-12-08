@@ -59,6 +59,8 @@ bool IsInWorld();
 void InstallMods();
 /// [Debug] DumpModules: images of the client's modules for modcheck; added before the fixes and mods, to come before their changes.
 void InstallModuleDumps();
+/// With [Debug] DumpModules, writes the image of aion.bin now, before a fix of the process start changes it, instead of with Game.dll.
+void DumpClientBeforeChange();
 void InstallChatTime(HMODULE game);
 /// Raises the idle limit of the client out of reach.
 void InstallAntiAfk(HMODULE game);

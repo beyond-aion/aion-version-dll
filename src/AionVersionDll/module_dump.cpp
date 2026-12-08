@@ -46,16 +46,28 @@ static void Dump(HMODULE module) {
     ModsLog("dump: %ls at %p, %zu bytes, %zu pages unreadable", fileName, module, size, unreadable);
 }
 
-/// aion.bin as well once Game.dll is loaded: some clients unpack it only after version.dll is loaded.
+static bool s_enabled = false;
+static bool s_clientDumped = false;
+
+/// aion.bin as well once Game.dll is loaded: some clients unpack it only after version.dll is loaded. One a fix of the process start
+/// found unpacked and changed was written before that.
 static void DumpWithClient(HMODULE game) {
     Dump(game);
-    Dump(GetModuleHandleW(nullptr));
+    if (!s_clientDumped) {
+        Dump(GetModuleHandleW(nullptr));
+    }
+}
+
+void DumpClientBeforeChange() {
+    if (s_enabled && !s_clientDumped) {
+        Dump(GetModuleHandleW(nullptr));
+        s_clientDumped = true;
+    }
 }
 
 void InstallModuleDumps() {
-    bool enabled = false;
-    ReadSetting({ L"Debug", L"DumpModules", Setting::Bool, &enabled, 0 });
-    if (!enabled) {
+    ReadSetting({ L"Debug", L"DumpModules", Setting::Bool, &s_enabled, 0 });
+    if (!s_enabled) {
         return;
     }
     for (const wchar_t* name : MODULES) {

@@ -2,6 +2,7 @@
 #include <vector>
 #include "code_patch.h"
 #include "module_load.h"
+#include "mods.h"
 #include "mods_log.h"
 
 // The client takes its language from a list of those its country code allows (cc 1: ENU, DEU, FRA; 7: RUS; ...), whatever -lang: asks
@@ -139,11 +140,22 @@ void InstallOnModule(HMODULE module) {
     LocateThenApply(module, LocatePlaces, ApplyPlaces);
 }
 
+/// aion.bin, when the places are found in it at the start, unpacked: the dumps for modcheck take it before it is changed, not with Game.dll.
+void ApplyPlacesToClient(const Places& places) {
+    if (!places.checks.empty() || places.language) {
+        DumpClientBeforeChange();
+    }
+    ApplyPlaces(places);
+}
+
 } // namespace
 
 /// aion.bin at once; the others once their entry point has run (CrySystem is packed in some clients), before the client initialises them.
 void InstallLanguageFix() {
-    InstallOnModule(ClientModule());
+    {
+        InstallScope scope("language_fix");
+        LocateThenApply(ClientModule(), LocatePlaces, ApplyPlacesToClient);
+    }
     for (const wchar_t* name : { L"CrySystem.dll", L"CryFont.dll", L"XRenderD3D9.dll", L"Game.dll" }) {
         OnModuleLoad(name, InstallOnModule, true);
     }
