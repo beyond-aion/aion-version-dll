@@ -46,14 +46,14 @@ The DLL automatically applies fixes for the following problems:
 <details>
 <summary><b>Language</b></summary>
 
-- any language runs with any country code: `-lang:rus` with `-cc:1` (or `cc.ini` 1) starts the client in Russian instead of stopping with `This program is unavailable in your country` or falling back to English; the language needs its folder or `.pak` in `L10N`
+- any language runs with any country code (for example `-lang:rus` with `-cc:1`) instead of stopping with `This program is unavailable in your country` or falling back to the country's default language; the language needs its folder or `.pak` in `L10N`
 </details>
 
 <details>
 <summary><b>Names</b></summary>
 
 - on a Russian server (country code 7) a legion name may have spaces, as on the other servers; the hyphen stays refused, and the server still checks the name against its own pattern
-- on a server with a country code above 7, as the 99 of an emulator, names get the lengths of the regions with long names instead of 10 characters: a character 2-16 (25 with a Fast Track server suffix), a legion 3-32; what they may hold is up to the server's patterns, and codes 0-7 keep their rules
+- on a server with a country code above 7, names get the lengths of the regions with long names instead of 10 characters: a character 2-16 (25 with a Fast Track server suffix), a legion 3-32; what they may hold is up to the server's patterns, and codes 0-7 keep their rules
 </details>
 
 <details>
