@@ -17,7 +17,18 @@ void InstallPatch(HINSTANCE self);
 
 // the modules in the order the client loads them; Game.dll last, whose mods end with the final summary
 static const wchar_t* const MODULES[] = { L"CrySystem.dll", L"CryFont.dll", L"XRenderD3D9.dll", L"CryAnimation.dll", L"Cry3DEngine.dll",
-    L"Game.dll" };
+    L"CryPhysics.dll", L"Game.dll" };
+// the modules that older sets of dumps lack, needed only when something of the mods.ini waits for them
+static const wchar_t* const OPTIONAL_MODULES[] = { L"CryPhysics.dll" };
+
+static bool IsOptional(const wchar_t* name) {
+    for (const wchar_t* optional : OPTIONAL_MODULES) {
+        if (_wcsicmp(name, optional) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /// Puts the image back at its base and registers its unwind table, which the searches use to find where functions start.
 static HMODULE MapDump(const std::wstring& path, ULONG_PTR base) {
@@ -65,6 +76,16 @@ static HMODULE MapDump(const std::wstring& path, ULONG_PTR base) {
     return (HMODULE)image;
 }
 
+static bool HasDump(const std::wstring& folder, const wchar_t* name) {
+    WIN32_FIND_DATAW found;
+    HANDLE search = FindFirstFileW((folder + L"\\" + name + L"@*.dump").c_str(), &found);
+    if (search == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    FindClose(search);
+    return true;
+}
+
 static HMODULE LoadDump(const std::wstring& folder, const wchar_t* name) {
     WIN32_FIND_DATAW found;
     HANDLE search = FindFirstFileW((folder + L"\\" + name + L"@*.dump").c_str(), &found);
@@ -105,14 +126,16 @@ int wmain(int argc, wchar_t** argv) {
     }
     InstallPatch(GetModuleHandleW(nullptr));
     int mapped = client ? 1 : 0;
+    int expected = 1;
     for (const wchar_t* name : MODULES) {
-        HMODULE module = LoadDump(folder, name);
+        bool required = !IsOptional(name) || IsModuleWatched(name);
+        HMODULE module = required || HasDump(folder, name) ? LoadDump(folder, name) : nullptr;
+        expected += required || module ? 1 : 0;
         if (module) {
             RunModuleWatches(name, module);
             mapped++;
         }
     }
-    constexpr int expected = 1 + _countof(MODULES);
     fwprintf(stderr, L"modcheck: %d/%d images checked, summary in version.log\n", mapped, expected);
     return mapped == expected ? 0 : 1;
 }

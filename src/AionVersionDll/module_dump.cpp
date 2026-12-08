@@ -9,7 +9,7 @@
 // same base, as the method tables and other data hold absolute addresses.
 
 static const wchar_t* const MODULES[] = { L"Game.dll", L"CrySystem.dll", L"CryFont.dll", L"XRenderD3D9.dll", L"Cry3DEngine.dll",
-    L"CryAnimation.dll" };
+    L"CryAnimation.dll", L"CryPhysics.dll" };
 
 static void Dump(HMODULE module) {
     wchar_t path[MAX_PATH], name[MAX_PATH];

@@ -142,6 +142,15 @@ void RunModuleWatches(const wchar_t* name, HMODULE module) {
     }
 }
 
+bool IsModuleWatched(const wchar_t* name) {
+    for (int i = 0; i < s_watchCount; i++) {
+        if (_wcsicmp(name, s_watches[i].name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 size_t ModuleImageSize(HMODULE module) {
     auto dos = (PIMAGE_DOS_HEADER)module;
     return ((PIMAGE_NT_HEADERS)((BYTE*)module + dos->e_lfanew))->OptionalHeader.SizeOfImage;

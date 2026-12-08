@@ -19,6 +19,9 @@ void OnModuleLoad(const wchar_t* name, void (*install)(HMODULE module), bool aft
 /// run, in which OnModuleLoad only keeps them.
 void RunModuleWatches(const wchar_t* name, HMODULE module);
 
+/// Whether a call waits for a DLL of the given name.
+bool IsModuleWatched(const wchar_t* name);
+
 /// The size of the module's image in memory.
 size_t ModuleImageSize(HMODULE module);
 
