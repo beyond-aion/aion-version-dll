@@ -47,8 +47,14 @@ static POINT s_pressedAt;
 // in the other program and turns by every move there. Until its window is in front again, the client keeps the cursor where it put it last
 // and sees no move, and the cursor of the other program stays where it is.
 static bool s_turnLeft;
+// The client put the cursor back to the press point while the turn was left, so it ended the turn.
+static bool s_leftTurnEnded;
 // The game and renderer can both restore the old click during activation, before the message loop sees the foreground again.
 static bool s_skipInterruptedRestore;
+// Whether the window was in front at the last peek, and whether the client was told last that it is active (WM_ACTIVATEAPP).
+static bool s_wasForeground = true;
+static bool s_appActive = true;
+static HHOOK s_activationHook;
 
 /// Pointer speed multipliers of the mouse settings, by the speed 1..20, so that the camera turns as fast as it did with cursor moves.
 static const double POINTER_SPEEDS[] = { 1 / 32.0, 1 / 16.0, 1 / 8.0, 2 / 8.0, 3 / 8.0, 4 / 8.0, 5 / 8.0, 6 / 8.0, 7 / 8.0, 1, 1.25, 1.5, 1.75, 2,
@@ -289,12 +295,21 @@ static MSG MakeMouseMove(POINT at) {
     return msg;
 }
 
-/// Whether the client lost its window in the middle of a turn and is still behind another one.
+/// Whether the client lost its window in the middle of a turn and has not ended that turn yet. After the return it still reads the cursor
+/// against the point it put it at last in its first frame and turns the camera by the difference before it ends the turn (under wine,
+/// where it does not run while away), so the turn stays left until it puts the cursor back to the press point or a button is pressed.
 static bool TurnLeft() {
-    if (s_turnLeft && GetForegroundWindow() == s_window) {
+    if (s_turnLeft && s_leftTurnEnded && GetForegroundWindow() == s_window && s_appActive) {
         s_turnLeft = false;
     }
     return s_turnLeft;
+}
+
+static void LeaveTurn() {
+    s_turnLeft = true;
+    s_leftTurnEnded = false;
+    s_skipInterruptedRestore = true;
+    StopTurning();
 }
 
 static bool FromD3D9(const void* address) {
@@ -309,6 +324,12 @@ static BOOL WINAPI zzSetCursorPos(_In_ int X, _In_ int Y) {
     bool onWindowThread = OnWindowThread();
     bool turnLeft = TurnLeft();
     bool fromGame = (turnLeft || onWindowThread) && FromGame(caller);
+    bool restore = X == s_pressedAt.x && Y == s_pressedAt.y && (fromGame || FromD3D9(caller));
+    if (turnLeft && restore && GetForegroundWindow() == s_window && s_appActive) {
+        s_turnLeft = turnLeft = false; // the client ends the left turn after the return; the cursor stays where it is, as below
+    } else if (turnLeft && restore) {
+        s_leftTurnEnded = true;
+    }
     if (turnLeft && fromGame) {
         s_warp = { X, Y };
         return TRUE;
@@ -354,13 +375,14 @@ static BOOL WINAPI zzGetCursorPos(_Out_ LPPOINT lpPoint) {
 
 static BOOL WINAPI zzReleaseCapture() {
     if (s_turning && FromGame(_ReturnAddress())) {
-        StopTurning();
         if (GetForegroundWindow() != s_window) {
-            s_turnLeft = true;
-            s_skipInterruptedRestore = true;
-        } else if (AnyButtonHeld()) {
-            real_SetCursorPos(s_warp.x, s_warp.y);
-            s_releasedMidTurn = true;
+            LeaveTurn();
+        } else {
+            StopTurning();
+            if (AnyButtonHeld()) {
+                real_SetCursorPos(s_warp.x, s_warp.y);
+                s_releasedMidTurn = true;
+            }
         }
     }
     return real_ReleaseCapture();
@@ -444,6 +466,9 @@ static void OnButton(MSG* msg, bool removed) {
             break;
         }
         s_skipInterruptedRestore = false;
+        if (s_turnLeft && GetForegroundWindow() == s_window) {
+            s_turnLeft = false; // a new press after the return, before the client ended the left turn
+        }
         if (!s_turning && !s_releasedMidTurn && !s_deadZone) {
             s_pressedAt = msg->pt;
             s_deadZone = true;
@@ -467,19 +492,21 @@ static void OnButton(MSG* msg, bool removed) {
 static BOOL WINAPI zzPeekMessageA(_Out_ LPMSG lpMsg, _In_opt_ HWND hWnd, _In_ UINT wMsgFilterMin, _In_ UINT wMsgFilterMax, _In_ UINT wRemoveMsg) {
     if (OnWindowThread()) {
         bool foreground = GetForegroundWindow() == s_window;
-        if (foreground) {
+        if (foreground && !s_wasForeground) {
             s_skipInterruptedRestore = false;
-        } else {
+        }
+        s_wasForeground = foreground;
+        if (!foreground) {
             memset(s_keysDown, 0, sizeof(s_keysDown)); // the key ups go elsewhere
         }
         UpdatePrintScreenHotKey(s_window, foreground);
     }
     if (s_turning && OnWindowThread() && (!AnyButtonHeld() || GetForegroundWindow() != s_window)) {
-        s_turnLeft = GetForegroundWindow() != s_window;
-        if (s_turnLeft) {
-            s_skipInterruptedRestore = true;
+        if (GetForegroundWindow() != s_window) {
+            LeaveTurn();
+        } else {
+            StopTurning();
         }
-        StopTurning();
     }
     if (s_releasedMidTurn && OnWindowThread() && !AnyButtonHeld()) {
         s_releasedMidTurn = false;
@@ -538,6 +565,22 @@ static bool IsClientWindow(HWND hWnd) {
     return strncmp(className, "AIONClientWndClass", 18) == 0;
 }
 
+/// WM_ACTIVATEAPP of the window. Under wine the client may not peek while it is away, so a turn would go on through the absence and take
+/// the restore of the cursor to the press point after the return for a move of the camera; deactivation ends it as the peek does.
+static LRESULT CALLBACK ActivationHook(int code, WPARAM wParam, LPARAM lParam) {
+    const CWPSTRUCT* message = (const CWPSTRUCT*)lParam;
+    if (code == HC_ACTION && message->hwnd == s_window && message->message == WM_ACTIVATEAPP) {
+        s_appActive = message->wParam != 0;
+        if (!s_appActive) {
+            s_wasForeground = false;
+            if (s_turning) {
+                LeaveTurn();
+            }
+        }
+    }
+    return CallNextHookEx(s_activationHook, code, wParam, lParam);
+}
+
 /// Lets the camera turn by raw mouse input instead of the cursor position; called with the window of every SetWindowLongA of the client.
 void InstallOrUpdateCameraFix(HWND hWnd) {
     if (real_SetCursorPos == SetCursorPos) {
@@ -560,4 +603,7 @@ void InstallOrUpdateCameraFix(HWND hWnd) {
     MODULE_LOG("camera fix: window %p, raw input %s (error %lu)", hWnd, s_rawInput ? "on" : "off", s_rawInput ? 0 : GetLastError());
     s_windowThread = GetWindowThreadProcessId(hWnd, nullptr);
     s_window = hWnd;
+    if (!s_activationHook) {
+        s_activationHook = SetWindowsHookExW(WH_CALLWNDPROC, ActivationHook, nullptr, s_windowThread);
+    }
 }
