@@ -84,19 +84,34 @@ Places LocatePlaces(HMODULE module) {
     return places;
 }
 
-/// The language of -lang: in capitals, if its folder or .pak is in L10N; empty otherwise.
+static bool IsLetter(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+static bool EndsArgument(char c) {
+    return c == 0 || c == ' ' || c == '\t' || c == '"';
+}
+
+/// The language of the last -lang: in capitals, if its folder or .pak is in L10N; empty otherwise. Only an argument that starts with
+/// -lang: counts, not one with it inside another argument, and only when letters alone follow, which the folder names of L10N are.
 void RequestedLanguage(char (&language)[LANGUAGE_SIZE]) {
     language[0] = 0;
     const char* arg = GetCommandLineA();
     for (const char* at = arg; (at = strchr(at, '-')) != nullptr; at++) {
-        if (_strnicmp(at, "-lang:", 6) != 0) {
+        bool starts = at == arg || at[-1] == ' ' || at[-1] == '\t' || at[-1] == '"';
+        if (!starts || _strnicmp(at, "-lang:", 6) != 0) {
             continue;
         }
+        char value[LANGUAGE_SIZE];
         size_t n = 0;
-        for (const char* c = at + 6; n + 1 < LANGUAGE_SIZE && ((*c >= 'A' && *c <= 'Z') || (*c >= 'a' && *c <= 'z')); c++) {
-            language[n++] = (char)(*c & ~0x20);
+        const char* c = at + 6;
+        for (; n + 1 < LANGUAGE_SIZE && IsLetter(*c); c++) {
+            value[n++] = (char)(*c & ~0x20);
         }
-        language[n] = 0;
+        value[n] = 0;
+        if (n && EndsArgument(*c)) {
+            memcpy(language, value, n + 1);
+        }
     }
     if (!language[0]) {
         return;
