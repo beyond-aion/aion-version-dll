@@ -53,7 +53,7 @@ The DLL automatically applies fixes for the following problems:
 <summary><b>Names</b></summary>
 
 - on a Russian server (country code 7) a legion name may have spaces, as on the other servers; the hyphen stays refused, and the server still checks the name against its own pattern
-- on a server with a country code above 7, as the 99 of an emulator, names get the lengths of the regions with long names instead of 10 characters, and rules for a community of several languages: a character 2-16 letters (25 with a Fast Track server suffix), a legion 3-32 letters and digits in words parted by single spaces, the letters of one alphabet (Latin with the accented letters of Europe, Cyrillic, Hangul, Chinese and Japanese); codes 0-7 keep their rules
+- on a server with a country code above 7, as the 99 of an emulator, names get the lengths of the regions with long names instead of 10 characters: a character 2-16 (25 with a Fast Track server suffix), a legion 3-32; what they may hold is up to the server's patterns, and codes 0-7 keep their rules
 </details>
 
 <details>

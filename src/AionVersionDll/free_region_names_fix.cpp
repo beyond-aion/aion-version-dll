@@ -6,13 +6,10 @@
 
 // The name rules of the client follow the country code the server sends in the version check: NA and EU (1, 2) and Russia (7) have
 // their alphabets and 16 characters for a character, 32 for a legion; Korea, Japan, China and Taiwan (0, 3-6) theirs with 10. Any
-// other code, as the 99 an emulator sends to every client whatever its language, falls through to "any character", 10 of them for
-// both. With a code above 7 the fix gives names the lengths of the regions with long names and rules a community of several languages
-// can live with:
-// - a character 2-16 characters (25 on a Fast Track server, which also allows the hyphen of its server suffix), letters only;
-// - a legion 3-32 characters, letters and digits, words parted by single spaces;
-// - the letters of one alphabet: Latin (with the accented letters of Europe), Cyrillic, Hangul, or Chinese and Japanese characters.
-// Codes 0-7 keep the client's rules. The server checks the name again against its own pattern.
+// other code, as the 99 an emulator sends to every client whatever its language, falls through to any character but a leading $, and
+// 10 of them for both. With a code above 7 the fix keeps the characters as they are and gives names the lengths of the regions with
+// long names: a character 2-16 (25 with the server suffix of a Fast Track server), a legion 3-32. What a name may hold is then up to
+// the server's patterns. Codes 0-7 keep the client's rules.
 namespace {
 
 const int CHARACTER_MIN = 2;
@@ -21,63 +18,8 @@ const int FAST_TRACK_MAX = 25;
 const int LEGION_MIN = 3;
 const int LEGION_MAX = 32;
 
-enum class Alphabet { None, Latin, Cyrillic, Hangul, Chinese };
-
-Alphabet AlphabetOf(wchar_t c) {
-    if ((c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || (c >= 0xC0 && c <= 0x24F && c != 0xD7 && c != 0xF7)) {
-        return Alphabet::Latin;
-    }
-    if ((c >= 0x400 && c <= 0x45F) || c == 0x490 || c == 0x491) {
-        return Alphabet::Cyrillic;
-    }
-    if (c >= 0xAC00 && c <= 0xD7A3) {
-        return Alphabet::Hangul;
-    }
-    // CJK ideographs and extension A, hiragana, katakana with the middle dot and the long vowel mark
-    if ((c >= 0x4E00 && c <= 0x9FA5) || (c >= 0x3400 && c <= 0x4DB5) || (c >= 0x3041 && c <= 0x3096) || (c >= 0x30A1 && c <= 0x30FC)) {
-        return Alphabet::Chinese;
-    }
-    return Alphabet::None;
-}
-
 bool IsFreeRegion(int region) {
     return (unsigned)region > 7;
-}
-
-/// The characters of a character name (legion false) or of a legion name, whatever its length.
-bool CheckCharacters(const wchar_t* name, bool legion, bool hyphen) {
-    Alphabet alphabet = Alphabet::None;
-    bool letter = false;
-    for (const wchar_t* c = name; *c; c++) {
-        bool first = c == name;
-        bool last = c[1] == 0;
-        if (*c >= L'0' && *c <= L'9') {
-            if (!legion) {
-                return false;
-            }
-        } else if (*c == L' ') {
-            if (!legion || first || last || c[-1] == L' ') {
-                return false;
-            }
-        } else if (*c == L'-') {
-            if (legion || !hyphen || first || last) {
-                return false;
-            }
-        } else {
-            Alphabet of = AlphabetOf(*c);
-            if (of == Alphabet::None || (alphabet != Alphabet::None && of != alphabet)) {
-                return false;
-            }
-            alphabet = of;
-            letter = true;
-        }
-    }
-    return letter;
-}
-
-bool CheckName(const wchar_t* name, bool legion, bool hyphen, int min, int max) {
-    size_t length = name ? wcslen(name) : 0;
-    return (int)length >= min && (int)length <= max && CheckCharacters(name, legion, hyphen);
 }
 
 // ValidateNameCharsForRegion(region, name, flags): flags 2 for a character name, 1 for one with a server suffix, 0 for a legion
@@ -96,11 +38,10 @@ Name_t real_LegionName;
 FriendName_t real_FriendName;
 const int* s_fastTrack;
 
-__int64 __fastcall zzCharacters(int region, const wchar_t* name, unsigned flags) {
-    if (!IsFreeRegion(region)) {
-        return real_Characters(region, name, flags);
-    }
-    return CheckCharacters(name, flags == 0, (flags & 1) != 0);
+/// The length, then the client's own check of the characters, which for these codes only refuses a leading $.
+__int64 CheckName(int region, const wchar_t* name, unsigned flags, int min, int max) {
+    int length = name ? (int)wcslen(name) : 0;
+    return length >= min && length <= max && real_Characters(region, name, flags);
 }
 
 __int64 __fastcall zzCharacterName(int region, const wchar_t* name, int flags) {
@@ -108,21 +49,21 @@ __int64 __fastcall zzCharacterName(int region, const wchar_t* name, int flags) {
         return real_CharacterName(region, name, flags);
     }
     bool fastTrack = (flags & 1) != 0;
-    return CheckName(name, false, fastTrack, CHARACTER_MIN, fastTrack ? FAST_TRACK_MAX : CHARACTER_MAX);
+    return CheckName(region, name, flags | 2, CHARACTER_MIN, fastTrack ? FAST_TRACK_MAX : CHARACTER_MAX);
 }
 
 __int64 __fastcall zzSuffixedName(int region, const wchar_t* name) {
     if (!IsFreeRegion(region)) {
         return real_SuffixedName(region, name);
     }
-    return CheckName(name, false, true, CHARACTER_MIN, FAST_TRACK_MAX);
+    return CheckName(region, name, 1, CHARACTER_MIN, FAST_TRACK_MAX);
 }
 
 __int64 __fastcall zzLegionName(int region, const wchar_t* name) {
     if (!IsFreeRegion(region)) {
         return real_LegionName(region, name);
     }
-    return CheckName(name, true, false, LEGION_MIN, LEGION_MAX);
+    return CheckName(region, name, 0, LEGION_MIN, LEGION_MAX);
 }
 
 __int64 __fastcall zzFriendName(void* self, int region, const wchar_t* name) {
@@ -130,7 +71,7 @@ __int64 __fastcall zzFriendName(void* self, int region, const wchar_t* name) {
         return real_FriendName(self, region, name);
     }
     bool fastTrack = *s_fastTrack != 0;
-    return CheckName(name, false, fastTrack, CHARACTER_MIN, fastTrack ? FAST_TRACK_MAX : CHARACTER_MAX);
+    return CheckName(region, name, fastTrack ? 1 : 2, CHARACTER_MIN, fastTrack ? FAST_TRACK_MAX : CHARACTER_MAX);
 }
 
 // The lengths of the name fields, set on the version check: cmp code, 7; jnz to 10 becomes jl, so a code above 7 takes 16 and 32.
@@ -138,7 +79,7 @@ __int64 __fastcall zzFriendName(void* self, int region, const wchar_t* name) {
 const char* const CHARACTER_FIELD_4 = "83 F9 07 75 0C 8D 41 09 EB 09 B8 10 00 00 00";
 const char* const CHARACTER_FIELD_5 = "83 ?? 07 75 07 B8 10 00 00 00 EB 02 8B";
 const char* const LEGION_FIELD = "83 ?? 07 75 05 ?? 20 00 00 00";
-// 4.x: the legion window checks the length itself (3-32 for 1, 2 and 7, else 2-10), then the characters with the region's check
+// 4.x: the legion window checks the length itself (3-32 for 1, 2 and 7, else 2-10), then the characters with the client's check
 const char* const LEGION_WINDOW_4 = "83 F9 07 75 0A B8 03 00 00 00 8D 50 1D";
 // The check of the characters: the test for Hangul, add r9w, 5400h; cmp r9w, 2BA3h (4.x) or the same two constants in registers (5.x)
 const char* const HANGUL_4 = "66 41 81 C1 00 54 66 41 81 F9 A3 2B";
@@ -226,7 +167,6 @@ Place Locate(HMODULE game) {
 }
 
 void Apply(const Place& place) {
-    // without any check of the characters, the lengths alone would only let longer names of any character through
     if (!place.characterField || !place.legionField || !place.characterName) {
         return;
     }
@@ -246,7 +186,6 @@ void Apply(const Place& place) {
     s_fastTrack = place.fastTrack;
     DetourTransactionBegin();
     DetourUpdateThread(GetCurrentThread());
-    AttachHook(&(PVOID&)real_Characters, zzCharacters);
     AttachHook(&(PVOID&)real_CharacterName, zzCharacterName);
     AttachHook(&(PVOID&)real_SuffixedName, zzSuffixedName);
     AttachHook(&(PVOID&)real_LegionName, zzLegionName);
