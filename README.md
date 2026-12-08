@@ -44,6 +44,12 @@ The DLL automatically applies fixes for the following problems:
 </details>
 
 <details>
+<summary><b>Language</b></summary>
+
+- any language runs with any country code: `-lang:rus` with `-cc:1` (or `cc.ini` 1) starts the client in Russian instead of stopping with `This program is unavailable in your country` or falling back to English; the language needs its folder or `.pak` in `L10N`
+</details>
+
+<details>
 <summary><b>Pet decoration</b></summary>
 
 - 4.8 clients now show the decoration that was chosen when adopting the pet

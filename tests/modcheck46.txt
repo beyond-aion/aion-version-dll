@@ -8,6 +8,7 @@
         crash_log            applied            kernelbase.dll+66080         writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
         reserve_fix          applied            ntdll.dll+EEE0               writes 0/0, hooks 2/2, searches 0, misses 0, ambiguous 0
         tick_count_fix       applied            kernel32.dll+1FBF0           writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
+        language_fix         applied            aion.bin+82A2                writes 2/2, hooks 0/0, searches 6, misses 0, ambiguous 0
         light_rect_fix       waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         general_pass_light_fix waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         cube_map_fov_fix     waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
@@ -24,6 +25,7 @@
         affinity_fix         not_applicable     -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         fullscreen_fix       applied            CrySystem.dll+51302          writes 2/2, hooks 0/0, searches 2, misses 0, ambiguous 0
         chat_log_fix         applied            kernel32.dll+D604            writes 0/0, hooks 2/2, searches 0, misses 0, ambiguous 0
+        language_fix         applied            aion.bin+82A2                writes 10/10, hooks 0/0, searches 30, misses 0, ambiguous 0
         light_rect_fix       applied            XRenderD3D9.dll+21870        writes 0/0, hooks 2/2, searches 1, misses 0, ambiguous 0
         general_pass_light_fix applied            XRenderD3D9.dll+7F7A0        writes 0/0, hooks 1/1, searches 4, misses 0, ambiguous 0
         cube_map_fov_fix     applied            XRenderD3D9.dll+11EE50       writes 0/0, hooks 1/1, searches 1, misses 0, ambiguous 0
