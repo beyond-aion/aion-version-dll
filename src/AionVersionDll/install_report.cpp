@@ -208,9 +208,9 @@ static void FormatPlace(const void* at, char* text, size_t size) {
     sprintf_s(text, size, "%ls+%llX", name, (unsigned long long)((const BYTE*)at - (const BYTE*)module));
 }
 
-/// Writes the entry and marks it written. Called with the lock held.
-static void LogEntry(Entry& e, const char* prefix) {
-    e.dirty = false;
+/// Writes a copy of an entry, taken under the lock and marked written there. Called without the lock: the place of a change outside the
+/// named images asks the loader for its module, and a handler of a DLL load holds the loader lock when it waits for this lock.
+static void LogEntry(const Entry& e, const char* prefix) {
     if (e.group) {
         ModsLog("%s%-20s %8.2f ms", prefix, e.id, Milliseconds(e.ticks));
         return;
@@ -251,10 +251,15 @@ InstallScope::~InstallScope() {
         e.dirty = true;
     }
     // later scopes run again and again, as the camera fix with every window change, only matter when they did something
-    if (e.dirty && s_finalSummaryDone && m_parent < 0 && !e.group) {
-        LogEntry(e, "late    ");
+    bool late = e.dirty && s_finalSummaryDone && m_parent < 0 && !e.group;
+    Entry copy = e;
+    if (late) {
+        e.dirty = false;
     }
     ReleaseSRWLockExclusive(&s_lock);
+    if (late) {
+        LogEntry(copy, "late    ");
+    }
 }
 
 void ReportStatus(InstallStatus status) {
@@ -351,22 +356,26 @@ static double UptimeSeconds() {
 }
 
 void LogInstallSummary(const char* when, bool final) {
+    // the entries to write are copied under the lock and written after it, as LogEntry says why
+    Entry dirty[MAX_ENTRIES];
+    int count = 0;
     AcquireSRWLockExclusive(&s_lock);
-    ModsLog("summary %s, %.3f s after the process started:", when, UptimeSeconds());
-    for (int i = 0; i < s_count; i++) {
-        if (s_entries[i].dirty && !s_entries[i].group) {
-            LogEntry(s_entries[i], "        ");
-        }
-    }
-    for (int i = 0; i < s_count; i++) {
-        if (s_entries[i].dirty && s_entries[i].group) {
-            LogEntry(s_entries[i], "time    ");
+    for (int group = 0; group < 2; group++) {
+        for (int i = 0; i < s_count; i++) {
+            if (s_entries[i].dirty && s_entries[i].group == (group != 0)) {
+                dirty[count++] = s_entries[i];
+                s_entries[i].dirty = false;
+            }
         }
     }
     if (final) {
         s_finalSummaryDone = true;
     }
     ReleaseSRWLockExclusive(&s_lock);
+    ModsLog("summary %s, %.3f s after the process started:", when, UptimeSeconds());
+    for (int i = 0; i < count; i++) {
+        LogEntry(dirty[i], dirty[i].group ? "time    " : "        ");
+    }
 }
 
 void LogClientBuild(HMODULE module, const char* name) {
