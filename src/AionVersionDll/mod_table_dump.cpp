@@ -13,7 +13,9 @@
 // marks the dumps as complete (NormalStop in Data/Dump/TableDump.ini). A dump records the sizes of its source files and is dropped when they
 // change, as after a patch. The mod sets the flag. In 4.8 the writers look for their source files in the region folder (data\USA\items\...),
 // where the client has none, so the item, skill and NPC dumps are never written; while a dump method runs, a file of data\<region>\ that
-// CryPak cannot open is tried without the region folder, which is where the tables load it from.
+// CryPak cannot open is tried without the region folder, which is where the tables load it from. 4.6 has the region folders of its item,
+// skill and NPC sources, but not those of seven small tables (robots, challenge tasks, four of housing, time attack), which it names
+// data\Europe/robot/robot.xml and the like.
 // The client only compares the sizes of the source files, so an edit that keeps a file's size (a 10 made 20) would leave the old table in
 // use. The mod therefore keeps a stamp of the size and time of every .pak under Data and L10N next to the dumps and deletes the dumps
 // when it changes, so that they are written anew.
@@ -177,7 +179,8 @@ int s_retries;
 void* __fastcall zzFOpen(void* pak, const char* name, const char* mode, unsigned flags) {
     void* file = real_FOpen(pak, name, mode, flags);
     if (!file && name && _strnicmp(name, "data\\", 5) == 0) {
-        const char* rest = strchr(name + 5, '\\');
+        // 4.6 writes the region folder of some sources with a forward slash after it: data\Europe/robot/robot.xml
+        const char* rest = strpbrk(name + 5, "\\/");
         if (rest) {
             char plain[MAX_PATH];
             if (_snprintf_s(plain, _TRUNCATE, "data%s", rest) > 0) {
