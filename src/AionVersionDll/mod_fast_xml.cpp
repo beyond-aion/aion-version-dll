@@ -5,14 +5,16 @@
 #include "module_load.h"
 #include <intrin.h>
 #include <string.h>
+#include <deque>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 #include <detours/detours.h>
 #include <pugixml.hpp>
 
-// [Performance] FastXml=1: CrySystem's XML DOM (XmlDom) reads its files with the expat it carries, 15-25 ms for the larger files of a
-// map, all on the main thread while a map loads. pugixml reads them in a fifth of that, and its tree is handed to the same handlers
+// [Performance] FastXml=1: CrySystem's XML DOM (XmlDom) reads its files with the expat it carries, 20-45 ms for the larger files of a
+// map, on the main thread while a map loads. pugixml reads them in less than half that time, and its tree is handed to the same handlers
 // expat would call, in the same order, so the DOM CrySystem builds stays the same.
 //
 // The handlers cut the text of an element at expat's own seams: each piece expat hands over, which ends at a line break, a reference
@@ -20,9 +22,8 @@
 // handed over here is that join, made the same way, in one piece per run of text.
 //
 // Files pugixml cannot tell to be well-formed the way expat would (another encoding, a DOCTYPE, an unknown entity, a stray character,
-// junk after the root) and files pugixml fails to read go to expat as before, and so does every file when the handlers found do not look
-// like the ones of the client. [Debug] XmlVerify=1 reads every file with expat as well and logs where the two disagree; expat's reading
-// is used then.
+// junk after the root) and files pugixml fails to read go to expat as before. [Debug] XmlVerify=1 reads every file with expat as well,
+// logs each with both times and where the two disagree, and uses expat's reading.
 
 namespace {
 
@@ -42,7 +43,7 @@ EndElement_t s_end = nullptr;
 CharacterData_t s_characterData = nullptr;
 bool s_verify = false;
 volatile LONG s_fast = 0, s_slow = 0, s_differ = 0;
-volatile LONG64 s_fastTicks = 0;
+volatile LONG64 s_fastTicks = 0, s_expatTicks = 0; // the latter only when checking
 
 /// One call of a handler: a start with its name and attributes, an end, or a run of text already cut and joined as the handlers do.
 struct Event {
@@ -290,82 +291,169 @@ bool IsPlainUtf8(const char* data, size_t length, size_t& skip) {
     return IsValidXmlUtf8((const BYTE*)p, (const BYTE*)data + length);
 }
 
-/// The events of pugixml's tree, false where expat would not have read it the same way.
-bool CollectEvents(const pugi::xml_node& element, std::vector<Event>& events, std::string& text) {
-    Event start{ Event::Start, element.name() };
-    for (pugi::xml_attribute attribute : element.attributes()) {
-        for (size_t i = 0; i < start.attributes.size(); i += 2) {
-            if (start.attributes[i] == attribute.name()) {
-                return false; // expat rejects a repeated attribute
-            }
+/// Whether expat hands the attribute value over changed: a reference decoded, a tab or line break turned into a space; or rejects it.
+bool NeedsNormalizing(const char* value) {
+    for (const BYTE* c = (const BYTE*)value;; c++) {
+        BYTE b = *c;
+        if (b > '<') {
+            continue;
         }
-        start.attributes.emplace_back(attribute.name());
-        std::string value;
-        if (!NormalizeAttribute(attribute.value(), value)) {
+        if (b == 0) {
             return false;
         }
-        start.attributes.push_back(std::move(value));
-    }
-    events.push_back(std::move(start));
-    for (pugi::xml_node child = element.first_child(); child; child = child.next_sibling()) {
-        switch (child.type()) {
-        case pugi::node_element:
-            if (!text.empty()) {
-                events.push_back({ Event::Text, std::move(text) });
-                text.clear();
-            }
-            if (!CollectEvents(child, events, text)) {
-                return false;
-            }
-            break;
-        case pugi::node_pcdata:
-            if (!JoinText(child.value(), text)) {
-                return false;
-            }
-            break;
-        case pugi::node_cdata:
-            JoinCdata(child.value(), text);
-            break;
-        default:
-            break;
+        if (b == '&' || b == '<' || b == '\t' || b == '\n' || b == '\r') {
+            return true;
         }
     }
-    if (!text.empty()) {
-        events.push_back({ Event::Text, std::move(text) });
-        text.clear();
-    }
-    events.push_back({ Event::End, element.name() });
-    return true;
 }
 
-bool ReadWithPugixml(const char* data, int length, std::vector<Event>& events) {
-    size_t skip;
-    if (length <= 0 || !IsPlainUtf8(data, length, skip)) {
-        return false;
-    }
+/// pugixml's tree and its events, which point into it: the names, the attribute values that expat would hand over unchanged, and the
+/// text of a run of character data when it needs no cutting; the rest is kept in owned.
+struct Reading {
+    struct Step {
+        Event::Kind kind;
+        const char* text; // the name, or the text of a run
+        size_t size; // the attributes' first index, or the length of the text
+    };
     pugi::xml_document document;
-    // the text as it stands: no references decoded, no line breaks changed, which the cutting above needs to see
-    unsigned options = pugi::parse_cdata;
-    if (!document.load_buffer(data + skip, length - skip, options, pugi::encoding_utf8)) {
-        return false;
-    }
-    pugi::xml_node root;
-    for (pugi::xml_node child = document.first_child(); child; child = child.next_sibling()) {
-        if (child.type() == pugi::node_element) {
-            if (root) {
-                return false; // a second root
-            }
-            root = child;
-        } else if (child.type() == pugi::node_pcdata || child.type() == pugi::node_cdata) {
-            return false; // text outside the root
+    std::vector<Step> steps;
+    std::vector<const char*> attributes; // name, value, ..., nullptr per element
+    std::deque<std::string> owned;
+    std::string text;
+    std::vector<unsigned> hashes; // of the attribute names of the element being read
+
+    void Flush() {
+        if (!text.empty()) {
+            owned.push_back(std::move(text));
+            text.clear();
+            steps.push_back({ Event::Text, owned.back().data(), owned.back().size() });
         }
     }
-    if (!root) {
-        return false;
+
+    bool Collect(const pugi::xml_node& element) {
+        size_t first = attributes.size();
+        hashes.clear();
+        for (pugi::xml_attribute attribute : element.attributes()) {
+            const char* name = attribute.name();
+            // expat rejects a repeated attribute; a hash of each name keeps the check cheap for elements with dozens of them
+            unsigned hash = 2166136261u;
+            for (const char* c = name; *c; c++) {
+                hash = (hash ^ (BYTE)*c) * 16777619u;
+            }
+            for (size_t i = 0; i < hashes.size(); i++) {
+                if (hashes[i] == hash && strcmp(attributes[first + 2 * i], name) == 0) {
+                    return false;
+                }
+            }
+            hashes.push_back(hash);
+            attributes.push_back(name);
+            const char* value = attribute.value();
+            if (!NeedsNormalizing(value)) {
+                attributes.push_back(value);
+            } else {
+                std::string normalized;
+                if (!NormalizeAttribute(value, normalized)) {
+                    return false;
+                }
+                owned.push_back(std::move(normalized));
+                attributes.push_back(owned.back().c_str());
+            }
+        }
+        attributes.push_back(nullptr);
+        steps.push_back({ Event::Start, element.name(), first });
+        for (pugi::xml_node child = element.first_child(); child; child = child.next_sibling()) {
+            switch (child.type()) {
+            case pugi::node_element:
+                Flush();
+                if (!Collect(child)) {
+                    return false;
+                }
+                break;
+            case pugi::node_pcdata:
+                if (!JoinText(child.value(), text)) {
+                    return false;
+                }
+                break;
+            case pugi::node_cdata:
+                JoinCdata(child.value(), text);
+                break;
+            default:
+                break;
+            }
+        }
+        Flush();
+        steps.push_back({ Event::End, element.name(), 0 });
+        return true;
     }
-    std::string text;
-    return CollectEvents(root, events, text);
-}
+
+    /// Reads the file, false where expat would not have read it the same way.
+    bool Read(const char* data, int length) {
+        size_t skip;
+        if (length <= 0 || !IsPlainUtf8(data, length, skip)) {
+            return false;
+        }
+        // the text as it stands: no references decoded, no line breaks changed, which the cutting above needs to see
+        if (!document.load_buffer(data + skip, length - skip, pugi::parse_cdata, pugi::encoding_utf8)) {
+            return false;
+        }
+        pugi::xml_node root;
+        for (pugi::xml_node child = document.first_child(); child; child = child.next_sibling()) {
+            if (child.type() == pugi::node_element) {
+                if (root) {
+                    return false; // a second root
+                }
+                root = child;
+            } else if (child.type() == pugi::node_pcdata || child.type() == pugi::node_cdata) {
+                return false; // text outside the root
+            }
+        }
+        if (!root) {
+            return false;
+        }
+        steps.reserve(length / 48);
+        attributes.reserve(length / 16);
+        return Collect(root);
+    }
+
+    void Replay(void* user) const {
+        for (const Step& step : steps) {
+            switch (step.kind) {
+            case Event::Start:
+                s_start(user, step.text, (const char**)&attributes[step.size]);
+                break;
+            case Event::End:
+                s_end(user, step.text);
+                break;
+            case Event::Text:
+                s_characterData(user, step.text, (int)step.size);
+                break;
+            }
+        }
+    }
+
+    /// Whether expat's events are these, and where they part.
+    bool Same(const std::vector<Event>& events, size_t& at) const {
+        for (at = 0; at < steps.size() && at < events.size(); at++) {
+            const Step& step = steps[at];
+            const Event& event = events[at];
+            if (step.kind != event.kind || std::string_view(step.text, step.kind == Event::Text ? step.size : strlen(step.text)) != event.name) {
+                return false;
+            }
+            if (step.kind == Event::Start) {
+                size_t i = 0;
+                for (; attributes[step.size + i]; i++) {
+                    if (i >= event.attributes.size() || event.attributes[i] != attributes[step.size + i]) {
+                        return false;
+                    }
+                }
+                if (i != event.attributes.size()) {
+                    return false;
+                }
+            }
+        }
+        return steps.size() == events.size();
+    }
+};
 
 void Replay(const std::vector<Event>& events, void* user) {
     std::vector<const char*> attributes;
@@ -422,13 +510,25 @@ void __fastcall RecordText(void* user, const char* text, int length) {
     AppendTrimmed(((Recorder*)user)->text, text, text + length);
 }
 
-bool SameEvents(const std::vector<Event>& a, const std::vector<Event>& b, size_t& at) {
-    for (at = 0; at < a.size() && at < b.size(); at++) {
-        if (a[at].kind != b[at].kind || a[at].name != b[at].name || a[at].attributes != b[at].attributes) {
-            return false;
+/// Counts a file read by pugixml or left to expat and logs the count now and then, and the start of the first files left to expat.
+void CountRead(bool fast, LONG64 ticks, int length, const char* data) {
+    LONG count;
+    if (fast) {
+        count = InterlockedIncrement(&s_fast);
+        InterlockedAdd64(&s_fastTicks, ticks);
+    } else {
+        LONG slow = InterlockedIncrement(&s_slow);
+        if (slow <= 5) {
+            ModsLog("fast xml: left to expat (%d bytes, <%.40s>)", length, data);
         }
+        count = s_fast + slow;
     }
-    return a.size() == b.size();
+    if (count == 1 || count % 100 == 0) {
+        LARGE_INTEGER frequency;
+        QueryPerformanceFrequency(&frequency);
+        ModsLog("fast xml: %ld files read by pugixml in %.1f ms (expat %.1f ms when checking), %ld by expat, %ld differ", s_fast,
+            s_fastTicks * 1000.0 / frequency.QuadPart, s_expatTicks * 1000.0 / frequency.QuadPart, s_slow, s_differ);
+    }
 }
 
 int __fastcall zzXmlParse(void* parser, const char* data, int length, int isFinal) {
@@ -439,9 +539,8 @@ int __fastcall zzXmlParse(void* parser, const char* data, int length, int isFina
     void* handlerArgument = ((void**)parser)[1];
     LARGE_INTEGER t0, t1;
     QueryPerformanceCounter(&t0);
-    std::vector<Event> events;
-    events.reserve(length / 32);
-    bool read = ReadWithPugixml(data, length, events);
+    auto reading = std::make_unique<Reading>();
+    bool read = reading->Read(data, length);
     QueryPerformanceCounter(&t1);
     if (s_verify) {
         Recorder recorder;
@@ -449,34 +548,39 @@ int __fastcall zzXmlParse(void* parser, const char* data, int length, int isFina
         ((void**)parser)[0] = ((void**)parser)[1] = &recorder;
         s_setElementHandler(parser, RecordStart, RecordEnd);
         s_setCharacterDataHandler(parser, RecordText);
+        LARGE_INTEGER e0, e1;
+        QueryPerformanceCounter(&e0);
         int result = real_XmlParse(parser, data, length, isFinal);
         recorder.Flush();
+        QueryPerformanceCounter(&e1);
+        if (read) {
+            InterlockedAdd64(&s_expatTicks, e1.QuadPart - e0.QuadPart);
+            LARGE_INTEGER frequency;
+            QueryPerformanceFrequency(&frequency);
+            ModsLog("fast xml: %d bytes, pugixml %.2f ms, expat %.2f ms, %zu events", length, (t1.QuadPart - t0.QuadPart) * 1000.0 / frequency.QuadPart,
+                (e1.QuadPart - e0.QuadPart) * 1000.0 / frequency.QuadPart, reading->steps.size());
+        }
         ((void**)parser)[0] = user;
         ((void**)parser)[1] = handlerArgument;
         s_setElementHandler(parser, s_start, s_end);
         s_setCharacterDataHandler(parser, s_characterData);
         size_t at = 0;
-        if (read && (!result || !SameEvents(events, recorder.events, at))) {
+        if (read && (!result || !reading->Same(recorder.events, at))) {
             InterlockedIncrement(&s_differ);
             ModsLog("fast xml: differs from expat (%d bytes, expat %s, event %zu of %zu/%zu, <%.60s>)", length, result ? "read it" : "failed", at,
-                events.size(), recorder.events.size(), at < recorder.events.size() ? recorder.events[at].name.c_str() : "");
+                reading->steps.size(), recorder.events.size(), at < recorder.events.size() ? recorder.events[at].name.c_str() : "");
         }
+        CountRead(read, t1.QuadPart - t0.QuadPart, length, data);
         Replay(recorder.events, handlerArgument);
         // an error is reported through expat, so its message and line stay the parser's
         return result;
     }
     if (!read) {
-        InterlockedIncrement(&s_slow);
+        CountRead(false, 0, length, data);
         return real_XmlParse(parser, data, length, isFinal);
     }
-    Replay(events, handlerArgument);
-    LONG fast = InterlockedIncrement(&s_fast);
-    InterlockedAdd64(&s_fastTicks, t1.QuadPart - t0.QuadPart);
-    if (fast == 1 || fast % 500 == 0) {
-        LARGE_INTEGER frequency;
-        QueryPerformanceFrequency(&frequency);
-        ModsLog("fast xml: %ld files read by pugixml in %.1f ms, %ld by expat", fast, s_fastTicks * 1000.0 / frequency.QuadPart, s_slow);
-    }
+    reading->Replay(handlerArgument);
+    CountRead(true, t1.QuadPart - t0.QuadPart, length, data);
     return 1;
 }
 
