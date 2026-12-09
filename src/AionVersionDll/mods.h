@@ -32,6 +32,7 @@ struct ModsConfig {
     int largeGlyphFrom; // pixel height
     int fastStart; // FAST_START_*
     bool mimalloc;
+    bool fastXml;
     int animationLod; // meters, 0 = off
     bool plainSystemCfg;
 };
@@ -115,6 +116,8 @@ void InstallQuickDestroy(HMODULE game);
 void InstallFastStart();
 void InstallSkipLogo(HMODULE game);
 void InstallFastLoad(HMODULE game);
+/// pugixml in place of expat for CrySystem's XML DOM.
+void InstallFastXml();
 /// mimalloc in place of the allocators of CrySystem.
 void InstallMimalloc();
 void InstallGlyphCells(HMODULE cryFont);

@@ -158,6 +158,7 @@
     <ClCompile Include="mod_buff_limit.cpp" />
     <ClCompile Include="mod_macro_limit.cpp" />
     <ClCompile Include="mod_move_reports.cpp" />
+    <ClCompile Include="mod_fast_xml.cpp" />
     <ClCompile Include="mod_slope_bounce.cpp" />
     <ClCompile Include="mod_table_dump.cpp" />
     <ClCompile Include="mod_quest_targets.cpp" />

@@ -11,6 +11,10 @@
     {
       "name": "mimalloc",
       "platform": "x64"
+    },
+    {
+      "name": "pugixml",
+      "platform": "x64"
     }
   ],
   "builtin-baseline": "794de0fc4752561d5a17c34f83195b3192e9764f"
