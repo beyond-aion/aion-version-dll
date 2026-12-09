@@ -97,6 +97,7 @@ void InstallPetDecorationFix(HMODULE game);
 void InstallFreeRegionNamesFix(HMODULE game);
 void InstallMaxFpsFix(HMODULE game);
 void SetDxvkFrameLimitModule(HMODULE d3d9);
+void ChooseDxvkCacheSlot();
 void InstallDxvkFrameLimit(HMODULE game);
 void InstallLightRectFixOnLoad();
 void InstallGeneralPassLightFixOnLoad();
@@ -143,6 +144,9 @@ static void PreloadDXVK() {
     bool dxvk = true;
     ReadSetting({ L"Graphics", L"DXVK", Setting::Bool, &dxvk, 1 });
     if (dxvk) {
+        if (!g_dryRun) {
+            ChooseDxvkCacheSlot();
+        }
         SetDxvkFrameLimitModule(LoadLibrary(L"d3d9.dll"));
         return;
     }

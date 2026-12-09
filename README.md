@@ -41,6 +41,7 @@ The DLL automatically applies fixes for the following problems:
 - no pale straight-edged slabs that come and go on the water of ponds lit from below, as in Cygnea, Kaldor and Enshar
 - windows and other animations of the interface move with every frame on Windows instead of in steps 64 times a second
 - a shader is compiled once and then kept in `Shaders\Cache\vdll`: after a crash or a killed client the game no longer compiles all of them again, which made the login screen and the first minutes of play stutter
+- with DXVK, every client running at once keeps a shader cache of its own (DXVK lets only one process use its cache, so a second window used to compile every shader again); the caches are in `%LOCALAPPDATA%\dxvk` and its `aion-2`, `aion-3`… folders
 - the frame rate is no longer capped at 60 (120 in 5.x clients) by default; a `g_maxfps` set in `system.cfg` still applies unless the loaded DXVK has a frame rate limit set in `dxvk.conf` or `DXVK_CONFIG`. DXVK then controls the frame rate while the value of `g_maxfps` is preserved.
 </details>
 
