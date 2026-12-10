@@ -1,8 +1,10 @@
 #include "mods.h"
 #include "ping.h"
 #include <winsock2.h>
+#include <algorithm>
 #include <atomic>
 #include <detours/detours.h>
+#include "install_report.h"
 
 // A ping that got no answer within this time counts as lost.
 static constexpr ULONGLONG PING_TIMEOUT_MS = 10000;
@@ -32,6 +34,11 @@ static std::atomic<LONGLONG> s_sentAt = 0;
 static LARGE_INTEGER s_frequency;
 
 static std::atomic<LONG> s_lastPingMs = -1;
+// the last round trips measured, for the lead of [OthersPosition]: their median, so one late answer does not throw others ahead
+static constexpr int LEAD_SAMPLES = 5;
+static LONG s_samples[LEAD_SAMPLES] = {};
+static int s_sampleCount = 0, s_sampleNext = 0;
+static std::atomic<LONG> s_leadPingMs = -1;
 
 static std::atomic<bool> s_pingOverlayToggled = false;
 static int s_pingResponseCount = 0;
@@ -134,8 +141,10 @@ static void PingTick() {
     if (!sendPingRequest || GetCurrentThreadId() != s_gameThreadId) {
         return;
     }
-    if (!IsPingOverlayVisible()) {
+    if (!IsPingOverlayVisible() && !(g_modsConfig.othersSnap && IsInWorld())) {
         s_lastPingMs = -1;
+        s_leadPingMs = -1;
+        s_sampleCount = 0;
         return;
     }
     ULONGLONG now = GetTickCount64();
@@ -170,7 +179,7 @@ static void __fastcall zzOnPingResponse(void* router, unsigned char serverType) 
             s_lost--;
         } else {
             // an answer to the player's own /ping command
-            if (s_pingResponseCount++ % 5 == 0) { // toggle once per 5 responses, as the client sends 5 packets
+            if (g_modsConfig.pingOverlayMode == 1 && s_pingResponseCount++ % 5 == 0) { // toggle once per 5 responses, as the client sends 5 packets
                 s_pingOverlayToggled = !s_pingOverlayToggled;
             }
             real_OnPingResponse(router, serverType);
@@ -180,7 +189,21 @@ static void __fastcall zzOnPingResponse(void* router, unsigned char serverType) 
     s_outstanding = 0;
     LONGLONG sentAt = s_sentAt;
     LONGLONG arrivedAt = s_answerArrivedAt;
-    s_lastPingMs = (LONG)((arrivedAt >= sentAt ? MillisBetween(sentAt, arrivedAt) : MillisSince(sentAt)) + 0.5);
+    LONG ping = (LONG)((arrivedAt >= sentAt ? MillisBetween(sentAt, arrivedAt) : MillisSince(sentAt)) + 0.5);
+    s_lastPingMs = ping;
+    s_samples[s_sampleNext] = ping;
+    s_sampleNext = (s_sampleNext + 1) % LEAD_SAMPLES;
+    if (s_sampleCount < LEAD_SAMPLES) {
+        s_sampleCount++;
+    }
+    LONG sorted[LEAD_SAMPLES];
+    memcpy(sorted, s_samples, sizeof(sorted));
+    std::sort(sorted, sorted + s_sampleCount);
+    s_leadPingMs = sorted[s_sampleCount / 2];
+}
+
+int GetLeadPingMs() {
+    return IsInWorld() ? (int)s_leadPingMs : -1;
 }
 
 static char __fastcall zzDispatchPacket(void* router, void* packet, void* a3, void* a4) {
@@ -223,9 +246,20 @@ int GetDisplayedPing() {
 static const BYTE BUILDER_START[] = { 0x40, 0x53, 0x48, 0x81, 0xEC };
 static const wchar_t PING_RESULT[] = L"ping result for %s(%d) : %d milisecond";
 
+namespace {
+
+struct Place {
+    BYTE* response = nullptr; // the handler of the ping response
+    BYTE* request = nullptr;  // the builder of the request
+    void* owner = nullptr;    // the object that holds the request state, in 3.9 and 5.x
+    int stateOffset = -1;     // where in it the send time sits
+    BYTE* dispatch = nullptr; // the packet dispatch that calls the handler
+};
+
 /// The request builder is the call in the response handler whose target has the shape of a builder for a packet without a body:
 /// push rbx; sub rsp, imm32; ... the packet size 7 stored directly (mov word ptr [rsp+x], 7) or through a register (mov r32, 7)
-static SendPingRequest_t FindRequestBuilder(HMODULE game, BYTE* handler) {
+void FindRequestBuilder(HMODULE game, Place& place) {
+    BYTE* handler = place.response;
     for (BYTE* p = handler; p < handler + 0x400; p++) {
         if (p[0] != 0xE8) {
             continue;
@@ -240,31 +274,41 @@ static SendPingRequest_t FindRequestBuilder(HMODULE game, BYTE* handler) {
             if (storesSize || loadsSize) {
                 // 3.9 and 5.x pass the object that holds the request state: lea rcx, [owner]
                 if (p[-7] == 0x48 && p[-6] == 0x8D && p[-5] == 0x0D) {
-                    s_pingOwner = ResolveRip(p - 4, p);
+                    place.owner = ResolveRip(p - 4, p);
                     // the count is compared first, cmp [rcx+count], edx in 5.x or cmp dword ptr [rcx+count], 0 in 3.9; the send
                     // time sits right before it
                     for (BYTE* r = target; r < target + 0x40; r++) {
                         if ((r[0] == 0x39 && (r[1] & 0xC7) == 0x81) || (r[0] == 0x83 && r[1] == 0xB9)) {
-                            s_pingStateOffset = *(INT32*)(r + 2) - 4;
+                            place.stateOffset = *(INT32*)(r + 2) - 4;
                             break;
                         }
                     }
                 }
-                return (SendPingRequest_t)target;
+                place.request = target;
+                return;
             }
         }
     }
-    return nullptr;
 }
 
-void InstallPing(HMODULE game) {
+Place Locate(HMODULE game) {
+    Place place;
+    place.response = FindFunctionByString(game, PING_RESULT);
+    if (place.response) {
+        FindRequestBuilder(game, place);
+    }
+    BYTE* dispatchCall = place.response ? FindCallTo(game, place.response) : nullptr;
+    place.dispatch = dispatchCall ? FunctionStart(dispatchCall) : nullptr;
+    return place;
+}
+
+void Apply(const Place& place) {
     QueryPerformanceFrequency(&s_frequency);
-    const void* resultText = FindBytes(game, PING_RESULT, sizeof(PING_RESULT));
-    BYTE* resultLea = resultText ? FindLeaTo(game, resultText) : nullptr;
-    real_OnPingResponse = resultLea ? (OnPingResponse_t)FunctionStart(resultLea) : nullptr;
-    sendPingRequest = real_OnPingResponse ? FindRequestBuilder(game, (BYTE*)real_OnPingResponse) : nullptr;
-    BYTE* dispatchCall = real_OnPingResponse ? FindCallTo(game, real_OnPingResponse) : nullptr;
-    real_DispatchPacket = dispatchCall ? (DispatchPacket_t)FunctionStart(dispatchCall) : nullptr;
+    real_OnPingResponse = (OnPingResponse_t)place.response;
+    sendPingRequest = (SendPingRequest_t)place.request;
+    s_pingOwner = place.owner;
+    s_pingStateOffset = place.stateOffset;
+    real_DispatchPacket = (DispatchPacket_t)place.dispatch;
     ModsLog("ping: response=%p request=%p owner=%p+%d dispatch=%p", real_OnPingResponse, sendPingRequest, s_pingOwner, s_pingStateOffset,
         real_DispatchPacket);
     // a builder that takes the owner writes its state into it, so it cannot be called without knowing where that state is
@@ -272,10 +316,16 @@ void InstallPing(HMODULE game) {
         sendPingRequest = nullptr;
         return;
     }
-    DetourAttach(&(PVOID&)real_OnPingResponse, zzOnPingResponse);
-    DetourAttach(&(PVOID&)real_DispatchPacket, zzDispatchPacket);
-    DetourAttach(&(PVOID&)real_PeekMessageW, zzPeekMessageW);
-    DetourAttach(&(PVOID&)real_PeekMessageA, zzPeekMessageA);
-    DetourAttach(&(PVOID&)real_recv, zzrecv);
-    DetourAttach(&(PVOID&)real_send, zzsend);
+    AttachHook(&(PVOID&)real_OnPingResponse, zzOnPingResponse);
+    AttachHook(&(PVOID&)real_DispatchPacket, zzDispatchPacket);
+    AttachHook(&(PVOID&)real_PeekMessageW, zzPeekMessageW);
+    AttachHook(&(PVOID&)real_PeekMessageA, zzPeekMessageA);
+    AttachHook(&(PVOID&)real_recv, zzrecv);
+    AttachHook(&(PVOID&)real_send, zzsend);
+}
+
+} // namespace
+
+void InstallPing(HMODULE game) {
+    LocateThenApply(game, Locate, Apply);
 }
