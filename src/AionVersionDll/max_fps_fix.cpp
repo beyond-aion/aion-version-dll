@@ -83,16 +83,18 @@ void ReadDxvkRates(std::istream& stream, char delimiter, std::string_view exe, D
     }
 }
 
+bool IsDxvkModuleLoaded() {
+    static const char D3D9_RATE[] = "d3d9.maxFrameRate";
+    return s_dxvkD3d9 && GetModuleHandleW(L"d3d9.dll") == s_dxvkD3d9
+        && FindBytes(s_dxvkD3d9, D3D9_RATE, sizeof(D3D9_RATE));
+}
+
 int DetectDxvkFrameLimit() {
-    if (!s_dxvkD3d9 || GetModuleHandleW(L"d3d9.dll") != s_dxvkD3d9) {
+    if (!IsDxvkModuleLoaded()) {
         return 0;
     }
-    static const char D3D9_RATE[] = "d3d9.maxFrameRate";
     static const char GLOBAL_RATE[] = "dxvk.maxFrameRate";
     static const char LEGACY_RATE_ENV[] = "DXVK_FRAME_RATE";
-    if (!FindBytes(s_dxvkD3d9, D3D9_RATE, sizeof(D3D9_RATE))) {
-        return 0;
-    }
     bool supportsGlobal = FindBytes(s_dxvkD3d9, GLOBAL_RATE, sizeof(GLOBAL_RATE)) != nullptr;
 
     char exePath[MAX_PATH];
@@ -214,6 +216,10 @@ void InstallMaxFpsFix(HMODULE game) {
 
 void SetDxvkFrameLimitModule(HMODULE d3d9) {
     s_dxvkD3d9 = d3d9;
+}
+
+bool IsDxvkD3d9Loaded() {
+    return IsDxvkModuleLoaded();
 }
 
 void InstallDxvkFrameLimit(HMODULE game) {

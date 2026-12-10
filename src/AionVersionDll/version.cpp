@@ -99,6 +99,8 @@ void InstallMaxFpsFix(HMODULE game);
 void SetDxvkFrameLimitModule(HMODULE d3d9);
 void ChooseDxvkCacheSlot();
 void InstallDxvkFrameLimit(HMODULE game);
+void InstallDxvkFullscreenStartup();
+void InstallDxvkFullscreenOptions(HMODULE game);
 void InstallLightRectFixOnLoad();
 void InstallGeneralPassLightFixOnLoad();
 void InstallCubeMapFovFixOnLoad();
@@ -114,6 +116,7 @@ static const InstallEntry GAME_FIXES[] = {
     { "free_region_names_fix", nullptr, InstallFreeRegionNamesFix },
     { "max_fps_fix", nullptr, InstallMaxFpsFix },
     { "dxvk_frame_limit", nullptr, InstallDxvkFrameLimit },
+    { "dxvk_fullscreen_options", nullptr, InstallDxvkFullscreenOptions },
 };
 
 static void InstallGameFixes(HMODULE game) {
@@ -186,6 +189,7 @@ static const InstallEntry PROCESS_FIXES[] = {
     { "camera_fix", nullptr, [](HMODULE) { InstallGraphicsOptionsFixAndCameraFix(); } },
     { "shader_fix", nullptr, [](HMODULE) { InstallShaderFix(); } },
     { "fullscreen_fix", nullptr, [](HMODULE) { InstallFullscreenFix(); } },
+    { "dxvk_fullscreen_startup", nullptr, [](HMODULE) { InstallDxvkFullscreenStartup(); } },
     { "chat_log_fix", nullptr, [](HMODULE) { InstallChatLogFix(); } },
     { "stack_fix", nullptr, [](HMODULE) { Install64BitStackFix(); } },
     { "crash_log", nullptr, [](HMODULE) { InstallCrashLog(); } },

@@ -86,6 +86,8 @@ The DLL automatically applies fixes for the following problems:
 ## Performance
 Loads [DXVK](https://github.com/doitsujin/dxvk) if present, which can improve performance and frame times.
 
+With DXVK loaded, the game disables the Fullscreen option and starts in Window Full Screen if it would otherwise start in Fullscreen.
+
 ## Client mods
 Optional additions, all off by default; `mods.ini` describes the settings of each:
 - **Chat time:** message times in the chat window, as in 5.x clients.
