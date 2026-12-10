@@ -1114,9 +1114,9 @@ struct BuffCountPlace {
 };
 
 /// 5.x: shows up to MAX_EFFECTS buffs and as many debuffs in the own windows and the target window.
-static void LocateBuffCount5(HMODULE game, BYTE* buffVtable, BYTE* debuffVtable, BYTE* targetVtable, BYTE* init, BuffCountPlace& place) {
+static void LocateBuffCount5(HMODULE game, BYTE* buffVtable, BYTE* debuffVtable, BYTE* targetVtable, BYTE* init, BYTE* buffLea,
+    BuffCountPlace& place) {
     BuffCount& found = place.found;
-    BYTE* buffLea = FindStringLea(game, "\0buff_item%d", 13, 1);
     BYTE* debuffLea = FindStringLea(game, "\0debuff_item%d", 15, 1);
     for (int kind = 0; kind < 2; kind++) {
         BYTE* nameLea = kind == 0 ? buffLea : debuffLea;
@@ -1235,7 +1235,7 @@ static void LocateBuffCount(HMODULE game, BYTE* targetVtable, BuffCountPlace& pl
         return;
     }
     if (limits.empty()) {
-        LocateBuffCount5(game, buffVtable, debuffVtable, targetVtable, init, place);
+        LocateBuffCount5(game, buffVtable, debuffVtable, targetVtable, init, slotNameLea, place);
         return;
     }
     if (limits.size() != 2) {

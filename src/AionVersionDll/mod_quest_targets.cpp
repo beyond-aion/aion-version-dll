@@ -249,25 +249,18 @@ static void __fastcall zzSetQuestMarker(BYTE* npc, int questId, int state, int k
     markerState[2] = kind;
 }
 
-/// The function holding an instruction that loads the given address through a RIP-relative mov or lea.
-static BYTE* FunctionLoading(HMODULE game, const void* target) {
-    BYTE* end = (BYTE*)game + ModuleImageSize(game) - 8;
-    for (BYTE* c = (BYTE*)game; c <= end; c++) {
-        if ((c[0] == 0x48 || c[0] == 0x4C) && (c[1] == 0x8B || c[1] == 0x8D) && (c[2] & 0xC7) == 0x05 && ResolveRip(c + 3, c + 7) == target) {
-            return FunctionStart(c);
-        }
-    }
-    return nullptr;
-}
-
 /// The NPC id, as the client loads it before telling gatherable objects apart: mov r32, [reg+id]; ...; cmp r32, 700000. The most
 /// common offset among those loads.
 static int FindNpcIdOffset(HMODULE game) {
     std::map<int, int> votes;
     BYTE* start = (BYTE*)game + 0x40;
     BYTE* end = (BYTE*)game + ModuleImageSize(game) - 8;
-    for (BYTE* c = start; c < end; c++) {
-        if (c[0] != 0x81 || (c[1] & 0xF8) != 0xF8 || *(UINT32*)(c + 2) != FIRST_GATHERABLE) {
+    for (BYTE* immediate : FindAllBytes(game, &FIRST_GATHERABLE, sizeof(FIRST_GATHERABLE))) {
+        if (immediate < start + 2 || immediate >= end + 2) {
+            continue;
+        }
+        BYTE* c = immediate - 2;
+        if (c[0] != 0x81 || (c[1] & 0xF8) != 0xF8) {
             continue;
         }
         bool extended = c[-1] == 0x41;
@@ -433,7 +426,8 @@ Place Locate(HMODULE game) {
     const void* iconName = FindBytes(game, FIRST_QUEST_ICON, sizeof(FIRST_QUEST_ICON));
     UINT64 namePointer = (UINT64)iconName;
     const void* iconTable = iconName ? FindBytes(game, &namePointer, sizeof(namePointer)) : nullptr;
-    place.icon = iconTable ? (QuestIcon_t)FunctionLoading(game, iconTable) : nullptr;
+    BYTE* iconLoad = iconTable ? FindRipLoad(game, iconTable) : nullptr;
+    place.icon = iconLoad ? (QuestIcon_t)FunctionStart(iconLoad) : nullptr;
 
     // the name builder after its optional icon: mov ebx, eax; jmp; mov edi, [rsp+x]; test edi, edi; jnz
     BYTE* join = FindPattern(game, "8B D8 EB 04 8B 7C 24 ?? 85 FF 0F 85");

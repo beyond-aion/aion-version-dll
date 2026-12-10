@@ -15,6 +15,12 @@ std::vector<BYTE*> FindAllPatterns(HMODULE module, const char* pattern);
 /// Finds the first occurrence of exact bytes in the module's image.
 BYTE* FindBytes(HMODULE module, const void* bytes, size_t length);
 
+/// All occurrences of exact bytes in the module's image, in address order.
+std::vector<BYTE*> FindAllBytes(HMODULE module, const void* bytes, size_t length);
+
+/// The first RIP-relative mov or lea loading target anywhere in the module's image.
+BYTE* FindRipLoad(HMODULE module, const void* target);
+
 /// Finds the instruction starting with the given opcode bytes whose RIP-relative operand, ending the instruction, points at target.
 BYTE* FindRipReference(HMODULE module, const char* opcode, int length, const void* target);
 

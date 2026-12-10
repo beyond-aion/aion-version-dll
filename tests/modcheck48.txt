@@ -3,6 +3,7 @@
         camera_fix           applied            USER32.dll+4A670             writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
         shader_fix           applied            d3dx9_38.dll+6650            writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
         fullscreen_fix       waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
+        dxvk_fullscreen_startup waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         chat_log_fix         applied            kernel32.dll+D604            writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
         stack_fix            applied            kernel32.dll+CF2C            writes 0/0, hooks 4/4, searches 0, misses 0, ambiguous 0
         crash_log            applied            kernelbase.dll+66080         writes 0/0, hooks 1/1, searches 0, misses 0, ambiguous 0
@@ -25,6 +26,7 @@
         plain_system_cfg     waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         affinity_fix         not_applicable     -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         fullscreen_fix       applied            CrySystem.dll+50812          writes 2/2, hooks 0/0, searches 2, misses 0, ambiguous 0
+        dxvk_fullscreen_startup applied            XRenderD3D9.dll+F55A0        writes 0/0, hooks 1/1, searches 3, misses 0, ambiguous 0
         chat_log_fix         applied            kernel32.dll+D604            writes 0/0, hooks 2/2, searches 0, misses 0, ambiguous 0
         language_fix         applied            aion.bin+8A3C                writes 5/5, hooks 0/0, searches 30, misses 0, ambiguous 0
         light_rect_fix       applied            XRenderD3D9.dll+21BE0        writes 0/0, hooks 2/2, searches 1, misses 0, ambiguous 0
@@ -46,6 +48,7 @@
         free_region_names_fix applied            Game.dll+76E80               writes 4/4, hooks 4/4, searches 6, misses 0, ambiguous 0
         max_fps_fix          applied            Game.dll+F5A3                writes 1/1, hooks 0/0, searches 3, misses 0, ambiguous 0
         dxvk_frame_limit     applied            Game.dll+6D1A5               writes 1/1, hooks 0/0, searches 4, misses 0, ambiguous 0
+        dxvk_fullscreen_options applied            Game.dll+51D2F0              writes 0/0, hooks 1/1, searches 3, misses 0, ambiguous 0
         game_state           unchanged          -                            writes 0/0, hooks 0/0, searches 1, misses 0, ambiguous 0
         chat_time            applied            Game.dll+956210              writes 0/0, hooks 4/4, searches 5, misses 1, ambiguous 0
         anti_afk             applied            Game.dll+E9D244              writes 1/1, hooks 0/0, searches 1, misses 0, ambiguous 0
@@ -54,7 +57,7 @@
         macro_limit          applied            Game.dll+457231              writes 3/3, hooks 0/0, searches 3, misses 0, ambiguous 0
         buff_limit           applied            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         stat_precision       applied            Game.dll+839087              writes 4/4, hooks 1/1, searches 4, misses 1, ambiguous 0
-        quest_targets        applied            Game.dll+9638F8              writes 0/0, hooks 1/1, searches 10, misses 0, ambiguous 0
+        quest_targets        applied            Game.dll+9638F8              writes 0/0, hooks 1/1, searches 12, misses 0, ambiguous 0
         move_reports         applied            Game.dll+1BDC9               writes 3/3, hooks 0/0, searches 3, misses 0, ambiguous 0
         others_snap          applied            Game.dll+25AF14              writes 9/9, hooks 1/1, searches 5, misses 0, ambiguous 0
         ui_scale             not_applicable     -                            writes 0/0, hooks 0/0, searches 1, misses 1, ambiguous 0

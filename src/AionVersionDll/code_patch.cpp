@@ -81,10 +81,11 @@ static void ForEachRange(HMODULE module, bool code, Range range) {
 /// searched in the executable sections only. 16 places at a time are checked for both anchors, so only the rare places with both get the
 /// full comparison. Given a target, the places must also hold the low byte of a RIP-relative displacement to it at dispAt, for an
 /// instruction of length bytes; that byte differs from place to place, and few places hold it.
-template <typename Found>
+/// Only RIP-relative searches instantiate that filter, so byte patterns do not test for a target on each iteration.
+template <bool FilterRip = false, typename Found>
 static void ForEachMatch(HMODULE module, bool code, size_t length, Anchor first, Anchor second, Found found, const void* target = nullptr,
     size_t dispAt = 0) {
-    ForEachRange(module, code, [&](BYTE* begin, BYTE* rangeEnd) {
+    ForEachRange(module, code, [=](BYTE* begin, BYTE* rangeEnd) {
         if ((size_t)(rangeEnd - begin) < length) {
             return false;
         }
@@ -100,7 +101,7 @@ static void ForEachMatch(HMODULE module, bool code, size_t length, Anchor first,
             __m128i a = _mm_and_si128(_mm_loadu_si128((const __m128i*)(c + first.at)), mask1);
             __m128i b = _mm_and_si128(_mm_loadu_si128((const __m128i*)(c + second.at)), mask2);
             __m128i both = _mm_and_si128(_mm_cmpeq_epi8(a, value1), _mm_cmpeq_epi8(b, value2));
-            if (target) {
+            if (FilterRip && target) {
                 __m128i expected = _mm_sub_epi8(_mm_set1_epi8((char)lowByte(c)), ramp);
                 both = _mm_and_si128(both, _mm_cmpeq_epi8(_mm_loadu_si128((const __m128i*)(c + dispAt)), expected));
             }
@@ -116,7 +117,7 @@ static void ForEachMatch(HMODULE module, bool code, size_t length, Anchor first,
         }
         for (; c < end; c++) {
             if ((c[first.at] & first.mask) == first.value && (c[second.at] & second.mask) == second.value
-                && (!target || c[dispAt] == lowByte(c)) && found(c)) {
+                && (!FilterRip || !target || c[dispAt] == lowByte(c)) && found(c)) {
                 return true;
             }
         }
@@ -181,19 +182,37 @@ bool InModule(HMODULE module, const void* address, size_t size) {
     return (const BYTE*)address >= (const BYTE*)module && (const BYTE*)address + size <= (const BYTE*)module + ModuleImageSize(module);
 }
 
-BYTE* FindBytes(HMODULE module, const void* bytes, size_t length) {
+template <typename Found>
+static void ForEachExactMatch(HMODULE module, const void* bytes, size_t length, Found found) {
+    if (!length) {
+        return;
+    }
     std::vector<char> fixed(length, 1);
     Anchor first, second;
     AnchorsOf((const BYTE*)bytes, fixed.data(), length, first, second);
-    BYTE* result = nullptr;
     ForEachMatch(module, false, length, first, second, [&](BYTE* c) {
-        if (memcmp(c, bytes, length) == 0) {
-            result = c;
-        }
-        return result != nullptr;
+        return memcmp(c, bytes, length) == 0 && found(c);
+    });
+}
+
+BYTE* FindBytes(HMODULE module, const void* bytes, size_t length) {
+    BYTE* result = nullptr;
+    ForEachExactMatch(module, bytes, length, [&](BYTE* c) {
+        result = c;
+        return true;
     });
     ReportSearch(result ? 1 : 0);
     return result;
+}
+
+std::vector<BYTE*> FindAllBytes(HMODULE module, const void* bytes, size_t length) {
+    std::vector<BYTE*> found;
+    ForEachExactMatch(module, bytes, length, [&](BYTE* c) {
+        found.push_back(c);
+        return false;
+    });
+    ReportSearch(found.empty() ? 0 : 1);
+    return found;
 }
 
 BYTE* FindRipReference(HMODULE module, const char* opcode, int length, const void* target) {
@@ -209,7 +228,7 @@ BYTE* FindRipReference(HMODULE module, const char* opcode, int length, const voi
     BYTE* result = nullptr;
     Anchor last = { (size_t)codeLength - 1, code[codeLength - 1] };
     Anchor before = codeLength > 1 ? Anchor{ (size_t)codeLength - 2, code[codeLength - 2] } : last;
-    ForEachMatch(module, true, length, last, before, [&](BYTE* c) {
+    ForEachMatch<true>(module, true, length, last, before, [&](BYTE* c) {
         if (memcmp(c, code, codeLength) == 0 && ResolveRip(c + length - 4, c + length) == target) {
             result = c;
         }
@@ -224,9 +243,23 @@ static const Anchor LEA = { 1, 0x8D };
 static const Anchor RIP_OPERAND = { 2, 0x05, 0xC7 };
 static const Anchor CALL = { 0, 0xE8 };
 
+BYTE* FindRipLoad(HMODULE module, const void* target) {
+    static const Anchor rex = { 0, 0x48, 0xFB };
+    BYTE* result = nullptr;
+    BYTE* end = (BYTE*)module + ModuleImageSize(module);
+    ForEachMatch<true>(module, false, 7, rex, RIP_OPERAND, [&](BYTE* c) {
+        if (end - c >= 8 && (c[1] == 0x8B || c[1] == 0x8D) && ResolveRip(c + 3, c + 7) == target) {
+            result = c;
+        }
+        return result != nullptr;
+    }, target, 3);
+    ReportSearch(result ? 1 : 0);
+    return result;
+}
+
 BYTE* FindLeaTo(HMODULE module, const void* target) {
     BYTE* result = nullptr;
-    ForEachMatch(module, true, 7, LEA, RIP_OPERAND, [&](BYTE* c) {
+    ForEachMatch<true>(module, true, 7, LEA, RIP_OPERAND, [&](BYTE* c) {
         if ((c[0] == 0x48 || c[0] == 0x4C) && (c[2] & 0xC7) == 0x05 && ResolveRip(c + 3, c + 7) == target) {
             result = c;
         }
@@ -247,7 +280,7 @@ static void TextForLog(const BYTE* text, char (&out)[64]) {
 
 static std::vector<BYTE*> LeasTo(HMODULE module, const void* target) {
     std::vector<BYTE*> found;
-    ForEachMatch(module, true, 7, LEA, RIP_OPERAND, [&](BYTE* c) {
+    ForEachMatch<true>(module, true, 7, LEA, RIP_OPERAND, [&](BYTE* c) {
         if ((c[0] == 0x48 || c[0] == 0x4C) && (c[2] & 0xC7) == 0x05 && ResolveRip(c + 3, c + 7) == target) {
             found.push_back(c);
         }
@@ -303,7 +336,7 @@ BYTE* FindFunctionByString(HMODULE module, const void* bytes, size_t length, siz
 
 BYTE* FindCallTo(HMODULE module, const void* target) {
     BYTE* result = nullptr;
-    ForEachMatch(module, true, 5, CALL, CALL, [&](BYTE* c) {
+    ForEachMatch<true>(module, true, 5, CALL, CALL, [&](BYTE* c) {
         if (ResolveRip(c + 1, c + 5) == target) {
             result = c;
         }
@@ -315,7 +348,7 @@ BYTE* FindCallTo(HMODULE module, const void* target) {
 
 std::vector<BYTE*> FindAllCallsTo(HMODULE module, const void* target) {
     std::vector<BYTE*> found;
-    ForEachMatch(module, true, 5, CALL, CALL, [&](BYTE* c) {
+    ForEachMatch<true>(module, true, 5, CALL, CALL, [&](BYTE* c) {
         if (ResolveRip(c + 1, c + 5) == target) {
             found.push_back(c);
         }
@@ -325,9 +358,7 @@ std::vector<BYTE*> FindAllCallsTo(HMODULE module, const void* target) {
     return found;
 }
 
-BYTE* FunctionStart(const void* address) {
-    DWORD64 imageBase;
-    PRUNTIME_FUNCTION function = RtlLookupFunctionEntry((DWORD64)address, &imageBase, nullptr);
+static BYTE* FunctionStart(PRUNTIME_FUNCTION function, DWORD64 imageBase) {
     for (int depth = 0; function && depth < 32; depth++) {
         BYTE* unwind = (BYTE*)imageBase + function->UnwindData;
         if (!((unwind[0] >> 3) & UNW_FLAG_CHAININFO)) {
@@ -339,6 +370,12 @@ BYTE* FunctionStart(const void* address) {
     return nullptr;
 }
 
+BYTE* FunctionStart(const void* address) {
+    DWORD64 imageBase = 0;
+    PRUNTIME_FUNCTION function = RtlLookupFunctionEntry((DWORD64)address, &imageBase, nullptr);
+    return FunctionStart(function, imageBase);
+}
+
 BYTE* FunctionEnd(const void* start) {
     DWORD64 imageBase;
     PRUNTIME_FUNCTION function = RtlLookupFunctionEntry((DWORD64)start, &imageBase, nullptr);
@@ -346,13 +383,23 @@ BYTE* FunctionEnd(const void* start) {
 }
 
 BYTE* FunctionBodyEnd(BYTE* start, size_t maxSize) {
-    for (BYTE* p = start + 1; p < start + maxSize; p++) {
-        BYTE* owner = FunctionStart(p);
+    BYTE* limit = start + maxSize;
+    for (BYTE* p = start + 1; p < limit;) {
+        DWORD64 imageBase;
+        PRUNTIME_FUNCTION function = RtlLookupFunctionEntry((DWORD64)p, &imageBase, nullptr);
+        if (!function) {
+            p++;
+            continue;
+        }
+        BYTE* owner = FunctionStart(function, imageBase);
         if (owner && owner != start) {
             return p;
         }
+        // A chained entry owns just its own range, which can end earlier than the primary entry.
+        BYTE* end = (BYTE*)imageBase + function->EndAddress;
+        p = owner && end > p ? end : p + 1;
     }
-    return start + maxSize;
+    return limit;
 }
 
 CodePatch ExpectBytes(BYTE* at, size_t size) {

@@ -83,10 +83,14 @@ void ReadDxvkRates(std::istream& stream, char delimiter, std::string_view exe, D
     }
 }
 
+/// PreloadDXVK loads d3d9.dll once before any fix asks, and the module stays, so the answer, a search of the whole DLL, is kept.
 bool IsDxvkModuleLoaded() {
-    static const char D3D9_RATE[] = "d3d9.maxFrameRate";
-    return s_dxvkD3d9 && GetModuleHandleW(L"d3d9.dll") == s_dxvkD3d9
-        && FindBytes(s_dxvkD3d9, D3D9_RATE, sizeof(D3D9_RATE));
+    static const bool loaded = [] {
+        static const char D3D9_RATE[] = "d3d9.maxFrameRate";
+        return s_dxvkD3d9 && GetModuleHandleW(L"d3d9.dll") == s_dxvkD3d9
+            && FindBytes(s_dxvkD3d9, D3D9_RATE, sizeof(D3D9_RATE));
+    }();
+    return loaded;
 }
 
 int DetectDxvkFrameLimit() {
