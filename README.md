@@ -73,6 +73,7 @@ The DLL automatically applies fixes for the following problems:
 <summary><b>PrintScreen</b></summary>
 
 - the `Print Screen` key no longer opens the Snipping Tool over the game's own screenshot, and puts that screenshot on the clipboard
+- the clipboard gets its raw pixels, and with `[Screenshot] Clipboard` the saved file as a copied file beside them, so that chats send the JPEG as written; 0 turns the clipboard off
 - taking a screenshot no longer freezes the game: the picture is encoded and written in the background
 </details>
 

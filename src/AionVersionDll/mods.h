@@ -35,6 +35,7 @@ struct ModsConfig {
     bool fastXml;
     int animationLod; // meters, 0 = off
     bool plainSystemCfg;
+    int screenshotClipboard; // 1 = raw pixels, 2 = and a PNG, 3 = and the client's own JPEG
 };
 
 enum { FAST_START_OFF, FAST_START_SHOW_LOGO, FAST_START_FULL };

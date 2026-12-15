@@ -54,6 +54,7 @@ static const Setting SETTINGS[] = {
     { L"MultiClient", L"Enabled", Setting::Bool, &g_modsConfig.multiClient, 0 },
     { L"Login", L"SkipAgreement", Setting::Bool, &g_modsConfig.skipAgreement, 0 },
     { L"Destroy", L"SkipTypedConfirm", Setting::Bool, &g_modsConfig.skipTypedConfirm, 0 },
+    { L"Screenshot", L"Clipboard", Setting::Int, &g_modsConfig.screenshotClipboard, 2, 0, 2 },
     { L"Performance", L"LoadingMode", Setting::Int, &g_modsConfig.fastStart, FAST_START_OFF, FAST_START_OFF, FAST_START_FULL },
     { L"Performance", L"Mimalloc", Setting::Bool, &g_modsConfig.mimalloc, 0 },
     { L"Performance", L"FastXml", Setting::Bool, &g_modsConfig.fastXml, 0 },

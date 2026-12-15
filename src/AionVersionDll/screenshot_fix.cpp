@@ -1,8 +1,10 @@
 #include "code_patch.h"
 #include "module_load.h"
+#include "mods.h"
 #include "mods_log.h"
 #include <d3d9.h>
 #include <wincodec.h>
+#include <shlobj.h>
 #include <io.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +29,9 @@ static Screenshot_t real_Screenshot = nullptr;
 static SaveSurface_t real_SaveSurface = nullptr;
 static constexpr int D3DXIFF_JPG = 1;
 static constexpr float JPEG_QUALITY = 0.9f;
+
+/// [Screenshot] Clipboard: what the Print Screen key puts on the clipboard.
+enum { CLIPBOARD_OFF = 0, CLIPBOARD_PIXELS = 1, CLIPBOARD_PIXELS_AND_FILE = 2 };
 
 // set while the renderer takes a screenshot with a name from here, so that its save is the one to take over
 static bool s_ownName = false;
@@ -106,6 +111,21 @@ struct ScreenshotJob {
     bool clipboard = false;
 };
 
+/// One change of the clipboard under a message-only window of this thread, which owns it: a clipboard opened by a thread without a window
+/// has no owner, and what it puts there would not outlive the call. Replacing drops what was there before.
+static bool ChangeClipboard(UINT format, HGLOBAL data, bool replace) {
+    bool done = false;
+    HWND owner = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+    if (owner && OpenClipboard(owner)) {
+        done = (!replace || EmptyClipboard()) && SetClipboardData(format, data) != nullptr;
+        CloseClipboard();
+    }
+    if (owner) {
+        DestroyWindow(owner);
+    }
+    return done;
+}
+
 /// Puts the picture on the clipboard as a bottom-up DIB of 24-bit pixels: the fourth byte of the back buffer is no alpha, and programs that
 /// read 32-bit pixels as such would show it transparent.
 static bool CopyToClipboard(const ScreenshotJob& job) {
@@ -137,21 +157,40 @@ static bool CopyToClipboard(const ScreenshotJob& job) {
         }
     }
     GlobalUnlock(memory);
-    // a clipboard opened without a window has no owner after EmptyClipboard, and SetClipboardData may then fail: a message-only window
-    // of this thread owns it, and the data stays on the clipboard when the window goes
-    bool copied = false;
-    HWND owner = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
-    if (owner && OpenClipboard(owner)) {
-        copied = EmptyClipboard() && SetClipboardData(CF_DIB, memory) != nullptr;
-        CloseClipboard();
+    if (ChangeClipboard(CF_DIB, memory, true)) {
+        return true;
     }
-    if (owner) {
-        DestroyWindow(owner);
+    GlobalFree(memory);
+    return false;
+}
+
+/// Puts the saved file on the clipboard as a copied file (CF_HDROP) beside the picture: a program that sends files, such as a chat, then
+/// takes the JPEG as it was written instead of encoding the pixels again, and one that pastes pictures takes the DIB.
+static bool CopyFileToClipboard(const std::string& file) {
+    std::wstring path(file.begin(), file.end());
+    wchar_t full[MAX_PATH];
+    DWORD length = GetFullPathNameW(path.c_str(), MAX_PATH, full, nullptr);
+    if (length == 0 || length >= MAX_PATH) {
+        return false;
     }
-    if (!copied) {
-        GlobalFree(memory);
+    size_t chars = (size_t)length + 2; // the path and the two zeros that end the list
+    HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPFILES) + chars * sizeof(wchar_t));
+    DROPFILES* drop = memory ? (DROPFILES*)GlobalLock(memory) : nullptr;
+    if (!drop) {
+        if (memory) {
+            GlobalFree(memory);
+        }
+        return false;
     }
-    return copied;
+    drop->pFiles = sizeof(DROPFILES);
+    drop->fWide = TRUE;
+    memcpy((BYTE*)drop + sizeof(DROPFILES), full, (size_t)length * sizeof(wchar_t));
+    GlobalUnlock(memory);
+    if (ChangeClipboard(CF_HDROP, memory, false)) {
+        return true;
+    }
+    GlobalFree(memory);
+    return false;
 }
 
 /// Encodes the image as JPEG with WIC and writes it under a temporary name, renamed once complete.
@@ -224,6 +263,10 @@ static DWORD WINAPI WriteScreenshot(LPVOID parameter) {
     std::unique_ptr<ScreenshotJob> job((ScreenshotJob*)parameter);
     LONGLONG started = Now();
     HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    int clipboard = job->clipboard ? g_modsConfig.screenshotClipboard : 0;
+    // the raw pixels go first: a copy of the frame and no encoding, so that a paste right after the key already has the picture
+    bool copied = clipboard != 0 && CopyToClipboard(*job);
+    DWORD clipError = copied ? 0 : GetLastError();
     char suffix[24];
     sprintf_s(suffix, ".%lu.part", GetCurrentProcessId());
     std::string temporary = job->file + suffix;
@@ -231,9 +274,16 @@ static DWORD WINAPI WriteScreenshot(LPVOID parameter) {
     if (!ok) {
         DeleteFileA(temporary.c_str());
     }
-    bool copied = job->clipboard && CopyToClipboard(*job);
-    if (job->clipboard && !copied) {
-        ModsLog("screenshot: %s could not be put on the clipboard (error %lu)", job->file.c_str(), GetLastError());
+    // the saved file as a copied file too, for the programs that send it as it was written instead of encoding the pixels again
+    if (clipboard == CLIPBOARD_PIXELS_AND_FILE && ok) {
+        if (CopyFileToClipboard(job->file)) {
+            copied = true;
+        } else {
+            ModsLog("screenshot: %s could not be put on the clipboard as a file", job->file.c_str());
+        }
+    }
+    if (clipboard != 0 && !copied) {
+        ModsLog("screenshot: %s could not be put on the clipboard (error %lu)", job->file.c_str(), clipError);
     }
     if (SUCCEEDED(com)) {
         CoUninitialize();
@@ -322,7 +372,8 @@ BYTE* LocateScreenshot(HMODULE xrender) {
 void ApplyScreenshot(BYTE* const& function) {
     HMODULE d3dx = GetModuleHandleW(L"d3dx9_38.dll");
     real_SaveSurface = d3dx ? (SaveSurface_t)GetProcAddress(d3dx, "D3DXSaveSurfaceToFileA") : nullptr;
-    ModsLog("screenshot fix: screenshot at %p, D3DXSaveSurfaceToFileA %p", function, real_SaveSurface);
+    ModsLog("screenshot fix: screenshot at %p, D3DXSaveSurfaceToFileA %p, clipboard %d", function, real_SaveSurface,
+        g_modsConfig.screenshotClipboard);
     if (!function || !real_SaveSurface) {
         return;
     }
