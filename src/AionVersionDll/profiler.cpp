@@ -380,6 +380,7 @@ void FrameStatAfterPresent(const LARGE_INTEGER& before) {
     int state = g_gameState ? *g_gameState : -1;
     ModsLog("frames: state %d, %zu frames, mean %.2f ms, p50 %.2f, p90 %.2f, p99 %.2f, max %.2f, in Present %.2f, client %.2f", state, n,
         sum / n, s_frames[n / 2], s_frames[n * 9 / 10], s_frames[n * 99 / 100], s_frames[n - 1], waits / n, (sum - waits) / n);
+    LogUiTextureCacheStats();
     s_frames.clear();
     s_waits.clear();
     s_windowStart = after;

@@ -34,6 +34,7 @@ struct ModsConfig {
     bool mimalloc;
     bool fastXml;
     int animationLod; // meters, 0 = off
+    bool cacheUi;
     bool plainSystemCfg;
     int screenshotClipboard; // 1 = raw pixels, 2 = and a PNG, 3 = and the client's own JPEG
 };
@@ -123,6 +124,8 @@ void InstallFastXml();
 void InstallMimalloc();
 void InstallGlyphCells(HMODULE cryFont);
 void InstallAnimationLod(HMODULE animation);
+void InstallUiTextureCache();
+void LogUiTextureCacheStats();
 void InstallOverlay();
 /// Reads and saves system.cfg in plain text.
 void InstallPlainSystemCfg();

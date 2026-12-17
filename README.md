@@ -108,6 +108,7 @@ Optional additions, all off by default; `mods.ini` describes the settings of eac
 - **Mimalloc:** [mimalloc](https://github.com/microsoft/mimalloc) in place of the game's memory allocators: faster loading and can improve performance overall, for 600 MB to 1 GB more memory.
 - **Fast XML:** reads the game's XML files with [pugixml](https://pugixml.org) instead of the game's expat; loading them on a map change takes a third less time, with the same contents.
 - **Animation level of detail:** characters beyond a set distance from yours are animated every second frame, those twice as far every fourth, those off the screen or far from the camera every eighth; your own character and those near it always every frame. Crowds cost noticeably less.
+- **UI texture cache** — Set `CacheUI=1` under `[Performance]` to reuse skill, item and pet icons and other UI textures when the game requests them again. This can reduce stutter when switching skill bars, especially with high-resolution icons. The cache keeps up to 1536 entries in memory until the game exits. Caching can increase video memory use. Once the cache is full, the game loads new textures normally.
 - **UI scale (5.x):** fixes for the scaling of the interface at high resolutions.
 - **Plain system.cfg:** `system.cfg` in plain text, so it can be edited; a client without the mod ignores the settings of such a file.
 - **DXVK switch:** `[Graphics] DXVK=0` uses the Direct3D 9 of Windows even with a DXVK `d3d9.dll` next to the client, to compare the two without moving files.
