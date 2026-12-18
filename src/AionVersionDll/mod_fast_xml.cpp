@@ -274,7 +274,7 @@ bool IsPlainUtf8(const char* data, size_t length, size_t& skip) {
                 return false;
             }
             std::string_view name = declaration.substr(quote + 1, closing - quote - 1);
-            if (_strnicmp(name.data(), "UTF-8", 5) != 0 || name.size() != 5) {
+            if (name.size() != 5 || _strnicmp(name.data(), "UTF-8", 5) != 0) {
                 return false;
             }
         }
@@ -284,7 +284,7 @@ bool IsPlainUtf8(const char* data, size_t length, size_t& skip) {
         if ((size_t)(data + length - q) >= sizeof(DOCTYPE) - 1 && memcmp(q, DOCTYPE, sizeof(DOCTYPE) - 1) == 0) {
             return false;
         }
-        if (q[1] != '?' && q[1] != '!') {
+        if (q + 1 == data + length || (q[1] != '?' && q[1] != '!')) {
             break; // the root element: a DOCTYPE comes before it
         }
     }
@@ -519,7 +519,8 @@ void CountRead(bool fast, LONG64 ticks, int length, const char* data) {
     } else {
         LONG slow = InterlockedIncrement(&s_slow);
         if (slow <= 5) {
-            ModsLog("fast xml: left to expat (%d bytes, <%.40s>)", length, data);
+            // the buffer is the file as read, not a string: no more of it than its length
+            ModsLog("fast xml: left to expat (%d bytes, <%.*s>)", length, data && length > 0 ? min(length, 40) : 0, data ? data : "");
         }
         count = s_fast + slow;
     }

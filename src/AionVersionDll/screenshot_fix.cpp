@@ -112,13 +112,16 @@ struct ScreenshotJob {
 };
 
 /// One change of the clipboard under a message-only window of this thread, which owns it: a clipboard opened by a thread without a window
-/// has no owner, and what it puts there would not outlive the call. Replacing drops what was there before.
-static bool ChangeClipboard(UINT format, HGLOBAL data, bool replace) {
+/// has no owner, and what it puts there would not outlive the call. Replacing drops what was there before; otherwise the change is only
+/// made while the clipboard still holds what this thread put there, as its sequence number says, and that number is kept for the next change.
+static bool ChangeClipboard(UINT format, HGLOBAL data, bool replace, DWORD& sequence) {
     bool done = false;
     HWND owner = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
     if (owner && OpenClipboard(owner)) {
-        done = (!replace || EmptyClipboard()) && SetClipboardData(format, data) != nullptr;
+        done = (replace ? EmptyClipboard() : GetClipboardSequenceNumber() == sequence) && SetClipboardData(format, data) != nullptr;
         CloseClipboard();
+        // closing can count as a change of its own
+        sequence = GetClipboardSequenceNumber();
     }
     if (owner) {
         DestroyWindow(owner);
@@ -128,7 +131,7 @@ static bool ChangeClipboard(UINT format, HGLOBAL data, bool replace) {
 
 /// Puts the picture on the clipboard as a bottom-up DIB of 24-bit pixels: the fourth byte of the back buffer is no alpha, and programs that
 /// read 32-bit pixels as such would show it transparent.
-static bool CopyToClipboard(const ScreenshotJob& job) {
+static bool CopyToClipboard(const ScreenshotJob& job, DWORD& sequence) {
     size_t stride = ((size_t)job.width * 3 + 3) & ~(size_t)3;
     HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPINFOHEADER) + stride * job.height);
     BITMAPINFOHEADER* header = memory ? (BITMAPINFOHEADER*)GlobalLock(memory) : nullptr;
@@ -157,7 +160,7 @@ static bool CopyToClipboard(const ScreenshotJob& job) {
         }
     }
     GlobalUnlock(memory);
-    if (ChangeClipboard(CF_DIB, memory, true)) {
+    if (ChangeClipboard(CF_DIB, memory, true, sequence)) {
         return true;
     }
     GlobalFree(memory);
@@ -165,8 +168,9 @@ static bool CopyToClipboard(const ScreenshotJob& job) {
 }
 
 /// Puts the saved file on the clipboard as a copied file (CF_HDROP) beside the picture: a program that sends files, such as a chat, then
-/// takes the JPEG as it was written instead of encoding the pixels again, and one that pastes pictures takes the DIB.
-static bool CopyFileToClipboard(const std::string& file) {
+/// takes the JPEG as it was written instead of encoding the pixels again, and one that pastes pictures takes the DIB. Without the picture the
+/// file replaces what was there; beside it, only while nothing else has been copied since, such as the next screenshot.
+static bool CopyFileToClipboard(const std::string& file, bool replace, DWORD& sequence) {
     std::wstring path(file.begin(), file.end());
     wchar_t full[MAX_PATH];
     DWORD length = GetFullPathNameW(path.c_str(), MAX_PATH, full, nullptr);
@@ -186,7 +190,7 @@ static bool CopyFileToClipboard(const std::string& file) {
     drop->fWide = TRUE;
     memcpy((BYTE*)drop + sizeof(DROPFILES), full, (size_t)length * sizeof(wchar_t));
     GlobalUnlock(memory);
-    if (ChangeClipboard(CF_HDROP, memory, false)) {
+    if (ChangeClipboard(CF_HDROP, memory, replace, sequence)) {
         return true;
     }
     GlobalFree(memory);
@@ -265,7 +269,8 @@ static DWORD WINAPI WriteScreenshot(LPVOID parameter) {
     HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     int clipboard = job->clipboard ? g_modsConfig.screenshotClipboard : 0;
     // the raw pixels go first: a copy of the frame and no encoding, so that a paste right after the key already has the picture
-    bool copied = clipboard != 0 && CopyToClipboard(*job);
+    DWORD sequence = 0;
+    bool copied = clipboard != 0 && CopyToClipboard(*job, sequence);
     DWORD clipError = copied ? 0 : GetLastError();
     char suffix[24];
     sprintf_s(suffix, ".%lu.part", GetCurrentProcessId());
@@ -276,7 +281,7 @@ static DWORD WINAPI WriteScreenshot(LPVOID parameter) {
     }
     // the saved file as a copied file too, for the programs that send it as it was written instead of encoding the pixels again
     if (clipboard == CLIPBOARD_PIXELS_AND_FILE && ok) {
-        if (CopyFileToClipboard(job->file)) {
+        if (CopyFileToClipboard(job->file, !copied, sequence)) {
             copied = true;
         } else {
             ModsLog("screenshot: %s could not be put on the clipboard as a file", job->file.c_str());
@@ -382,7 +387,10 @@ void ApplyScreenshot(BYTE* const& function) {
     DetourUpdateThread(GetCurrentThread());
     AttachHook(&(PVOID&)real_Screenshot, zzScreenshot);
     AttachHook(&(PVOID&)real_SaveSurface, zzSaveSurface);
-    CommitHooks();
+    if (CommitHooks() != NO_ERROR) {
+        // the print screen fix then copies the screen itself
+        real_Screenshot = nullptr;
+    }
 }
 
 void InstallOnRenderer(HMODULE xrender) {

@@ -22,19 +22,21 @@ std::wstring SlotFolder(const std::wstring& base, int slot) {
     return slot == 1 ? base : base + L"\\aion-" + std::to_wstring(slot);
 }
 
-/// Takes the slot when no other client holds it; the mutex stays open for the life of the process.
-bool TakeSlot(int slot) {
+/// The mutex of the slot when no other client holds it, or null.
+HANDLE HoldSlot(int slot) {
     wchar_t name[64];
     swprintf_s(name, L"Local\\aion-dxvk-cache-slot-%d", slot);
     HANDLE mutex = CreateMutexW(nullptr, FALSE, name);
-    if (!mutex) {
-        return false;
-    }
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(mutex);
-        return false;
+        return nullptr;
     }
-    return true;
+    return mutex;
+}
+
+/// Takes the slot when no other client holds it; the mutex stays open for the life of the process.
+bool TakeSlot(int slot) {
+    return HoldSlot(slot) != nullptr;
 }
 
 bool SlotInUse(int slot) {
@@ -83,7 +85,7 @@ long long FileSize(const std::wstring& path) {
 }
 
 /// Copies the pair of cache files from one folder to another through temporary files, so that a failure leaves the target as it was.
-bool CopyCache(const std::wstring& from, const std::wstring& to, const std::wstring& name) {
+bool CopyFiles(const std::wstring& from, const std::wstring& to, const std::wstring& name) {
     const wchar_t* suffixes[] = { L".dxvk.bin", L".dxvk.lut" };
     for (const wchar_t* suffix : suffixes) {
         if (!CopyFileW((from + L"\\" + name + suffix).c_str(), (to + L"\\" + name + suffix + L".tmp").c_str(), FALSE)) {
@@ -98,6 +100,18 @@ bool CopyCache(const std::wstring& from, const std::wstring& to, const std::wstr
             return false;
         }
     }
+    return true;
+}
+
+/// Copies the cache of a free slot to this client's or the other way, holding the free slot meanwhile: a client starting at the same time
+/// then takes another slot instead of opening the pair halfway through the copy, or copying into it too. False if the slot is in use.
+bool CopyCache(int freeSlot, const std::wstring& from, const std::wstring& to, const std::wstring& name, bool& copied) {
+    HANDLE hold = HoldSlot(freeSlot);
+    if (!hold) {
+        return false;
+    }
+    copied = CopyFiles(from, to, name);
+    CloseHandle(hold);
     return true;
 }
 
@@ -138,8 +152,8 @@ void ChooseDxvkCacheSlot() {
                 bestSize = otherSize;
             }
         }
-        if (best) {
-            bool copied = CopyCache(SlotFolder(base, best), folder, name);
+        bool copied = false;
+        if (best && CopyCache(best, SlotFolder(base, best), folder, name, copied)) {
             ModsLog("dxvk cache: %s the cache of slot %d (%lld bytes, own %lld)", copied ? "took" : "could not take", best, bestSize, own);
             if (copied) {
                 own = bestSize;
@@ -149,10 +163,12 @@ void ChooseDxvkCacheSlot() {
             if (other == slot || (other != slot + 1 && GetFileAttributesW(SlotFolder(base, other).c_str()) == INVALID_FILE_ATTRIBUTES)) {
                 continue;
             }
-            if (size(other) < own && !SlotInUse(other)) {
+            bool given = false;
+            if (size(other) < own) {
                 CreateDirectoryW(SlotFolder(base, other).c_str(), nullptr);
-                bool copied = CopyCache(folder, SlotFolder(base, other), name);
-                ModsLog("dxvk cache: %s slot %d its cache (%lld bytes)", copied ? "gave" : "could not give", other, own);
+                if (CopyCache(other, folder, SlotFolder(base, other), name, given)) {
+                    ModsLog("dxvk cache: %s slot %d its cache (%lld bytes)", given ? "gave" : "could not give", other, own);
+                }
             }
         }
     }

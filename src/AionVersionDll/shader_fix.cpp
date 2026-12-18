@@ -100,8 +100,11 @@ static bool LoadShader(const ShaderKey& key, std::string& code) {
 /// Writes to a file of its own and renames it into place, so that a client that stops halfway leaves no partial entry.
 static void StoreShader(const ShaderKey& key, const void* code, DWORD size) {
     std::wstring path = CachePath(key);
-    wchar_t suffix[32];
-    swprintf_s(suffix, L".%lu.tmp", GetCurrentThreadId());
+    // clients in different wine prefixes share the folder without seeing each other's files open, and reuse thread and process ids
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    wchar_t suffix[64];
+    swprintf_s(suffix, L".%lu.%lu.%llx.tmp", GetCurrentProcessId(), GetCurrentThreadId(), (unsigned long long)now.QuadPart);
     std::wstring temp = path + suffix;
     HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (file == INVALID_HANDLE_VALUE) {

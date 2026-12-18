@@ -41,6 +41,9 @@ static void CopyToClipboard(HWND window) {
     GetClientRect(window, &rect);
     MapWindowPoints(window, nullptr, (POINT*)&rect, 2);
     int width = rect.right - rect.left, height = rect.bottom - rect.top;
+    if (width <= 0 || height <= 0) {
+        return;
+    }
     HDC screen = GetDC(nullptr);
     HDC memory = CreateCompatibleDC(screen);
     HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
@@ -49,7 +52,8 @@ static void CopyToClipboard(HWND window) {
     SelectObject(memory, old);
     DeleteDC(memory);
     ReleaseDC(nullptr, screen);
-    if (OpenClipboard(window)) {
+    // a null handle would be a promise to render the format later, which the client window does not keep
+    if (bitmap && OpenClipboard(window)) {
         EmptyClipboard();
         if (SetClipboardData(CF_BITMAP, bitmap)) {
             bitmap = nullptr; // the clipboard owns it now

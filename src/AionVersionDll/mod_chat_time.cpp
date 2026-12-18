@@ -181,9 +181,13 @@ Place Locate(HMODULE game) {
     // the message entry point also shows GM alerts on screen
     place.addMessage = FunctionUsing(game, GM_ALERT_STYLE);
     BYTE* channel = place.addMessage ? FindChannelFunction(place.addMessage) : nullptr;
-    place.filter = channel ? (BYTE*)FindChatFilter(channel) : nullptr;
+    // the filter is looked for in the first bytes of the channel function, and its call a little further
+    place.filter = channel && InModule(game, channel, 0x130) ? (BYTE*)FindChatFilter(channel) : nullptr;
+    if (place.filter && !InModule(game, place.filter, 16)) {
+        place.filter = nullptr;
+    }
     // the filter puts the time in, so without it the channel function is left to the entry point as before
-    place.channel = place.filter && InModule(game, channel, 16) ? channel : nullptr;
+    place.channel = place.filter ? channel : nullptr;
     place.alert = place.addMessage ? (BYTE*)FindShowAlert(game) : nullptr;
     return place;
 }

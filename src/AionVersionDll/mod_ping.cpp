@@ -145,6 +145,7 @@ static void PingTick() {
         s_lastPingMs = -1;
         s_leadPingMs = -1;
         s_sampleCount = 0;
+        s_sampleNext = 0; // the median is taken over the first samples
         return;
     }
     ULONGLONG now = GetTickCount64();
