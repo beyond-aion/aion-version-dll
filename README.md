@@ -1,5 +1,5 @@
 # Aion-Version-Dll
-Fixes and optional mods for the **64-bit** Aion game client (`bin64`), loaded as `version.dll` next to the client. 32-bit clients (`bin32`) are no longer supported, see [32-bit clients](#32-bit-clients).
+Fixes and optional mods for the **64-bit** Aion game client (`bin64`), loaded via `version.dll`. For 32-bit (`bin32`), see the last supported version: [v2.0.2](https://github.com/beyond-aion/aion-version-dll/tree/v2.0.2#aion-version-dll) ([release](https://github.com/beyond-aion/aion-version-dll/releases/tag/v2.0.2)).
 
 ## Fixes
 The DLL automatically applies fixes for the following problems:
@@ -132,9 +132,6 @@ This project depends on [MS Detours](https://github.com/Microsoft/Detours), [lib
 2. **Optional:** If you want to enable any mods, copy `mods.ini` to the `bin64` folder and edit the file.
 3. **Optional:** If you want to use DXVK, copy `d3d9.dll` (x64) from the [latest DXVK release](https://github.com/doitsujin/dxvk/releases) to the same folder and make sure you're using the latest graphics driver. If your graphics card is incompatible because it is too old, you can try the [latest DXVK-Sarek release](https://github.com/pythonlover02/DXVK-Sarek/releases/latest) instead.  
 DXVK can be tweaked via an optional config file. See below for recommended settings.
-
-## 32-bit clients
-This version supports only the 64-bit client (`bin64`). If you need `version.dll` for a 32-bit client (`bin32`), take it from [v2.0.1](https://github.com/beyond-aion/aion-version-dll/releases/tag/v2.0.1), the last release with a 32-bit build: copy `bin32/version.dll` from its `version-dll.zip` to the `bin32` folder of the game. It has the fixes of that release that apply to 32-bit clients and no mods, and gets no further updates.
 
 ## ⚙️ Recommended DXVK Configuration (optional)
 Create a file named `dxvk.conf` in the **game root directory** (NOT `bin64`). The options below are checked against DXVK 3.2.
