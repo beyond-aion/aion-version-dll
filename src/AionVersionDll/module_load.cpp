@@ -1,6 +1,8 @@
+#include "install_report.h"
 #include "module_load.h"
 #include <intrin.h>
 #include <stdlib.h>
+#include <utility>
 
 Log_t g_moduleLog = nullptr;
 
@@ -13,7 +15,8 @@ struct Watch {
     DllEntry_t realEntry;
 };
 
-static Watch s_watches[12];
+// every mod and fix that waits for a DLL takes one, as do the module dumps: 22 with all of them on
+static Watch s_watches[32];
 static int s_watchCount = 0;
 static PVOID s_ldrCookie = nullptr;
 
@@ -27,22 +30,22 @@ static BOOL WINAPI zzEntry(HINSTANCE instance, DWORD reason, LPVOID reserved) {
     return result;
 }
 
-static const DllEntry_t ENTRY_WRAPPERS[] = { zzEntry<0>, zzEntry<1>, zzEntry<2>, zzEntry<3>, zzEntry<4>, zzEntry<5>, zzEntry<6>, zzEntry<7>,
-    zzEntry<8>, zzEntry<9>, zzEntry<10>, zzEntry<11> };
-static_assert(_countof(ENTRY_WRAPPERS) == _countof(s_watches), "one entry wrapper per watch");
+template <int... index>
+static constexpr DllEntry_t EntryWrappers[] = { zzEntry<index>... };
+
+template <int... index>
+static constexpr auto MakeEntryWrappers(std::integer_sequence<int, index...>) {
+    return EntryWrappers<index...>;
+}
+
+static constexpr const DllEntry_t* ENTRY_WRAPPERS = MakeEntryWrappers(std::make_integer_sequence<int, _countof(s_watches)>());
 
 /// Points the loader's entry for the module at the wrapper of the watch.
 static bool WrapEntry(HMODULE module, int index) {
     // PEB->Ldr->InLoadOrderModuleList; each entry starts with its links, followed by DllBase and EntryPoint after one more pair of links
-#if defined(_M_AMD64)
     BYTE* peb = (BYTE*)__readgsqword(0x60);
     LIST_ENTRY* head = (LIST_ENTRY*)(*(BYTE**)(peb + 0x18) + 0x10);
     const int dllBase = 0x30, entryPointOffset = 0x38;
-#else
-    BYTE* peb = (BYTE*)__readfsdword(0x30);
-    LIST_ENTRY* head = (LIST_ENTRY*)(*(BYTE**)(peb + 0x0C) + 0x0C);
-    const int dllBase = 0x18, entryPointOffset = 0x1C;
-#endif
     for (LIST_ENTRY* link = head->Flink; link != head; link = link->Flink) {
         BYTE* entry = (BYTE*)link;
         if (*(HMODULE*)(entry + dllBase) != module) {
@@ -110,10 +113,12 @@ static VOID NTAPI LdrDllNotification(ULONG NotificationReason, PLDR_DLL_NOTIFICA
 void OnModuleLoad(const wchar_t* name, void (*install)(HMODULE module), bool afterEntryPoint) {
     if (s_watchCount == _countof(s_watches)) {
         MODULE_LOG("module watch: no room for %ls", name);
+        ReportStatus(InstallStatus::PatchFailed);
         return;
     }
     s_watches[s_watchCount++] = { name, install, afterEntryPoint, nullptr };
-    if (s_ldrCookie) {
+    ReportWaiting();
+    if (s_ldrCookie || g_dryRun) {
         return;
     }
     LdrRegisterDllNotification_t reg = (LdrRegisterDllNotification_t)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "LdrRegisterDllNotification");
@@ -125,6 +130,25 @@ void OnModuleLoad(const wchar_t* name, void (*install)(HMODULE module), bool aft
     if (st < 0) {
         MODULE_LOG("module watch: LdrRegisterDllNotification failed: 0x%08X", (unsigned)st);
     }
+}
+
+void RunModuleWatches(const wchar_t* name, HMODULE module) {
+    for (int phase = 0; phase < 2; phase++) {
+        for (int i = 0; i < s_watchCount; i++) {
+            if (s_watches[i].afterEntryPoint == (phase == 1) && _wcsicmp(name, s_watches[i].name) == 0) {
+                s_watches[i].install(module);
+            }
+        }
+    }
+}
+
+bool IsModuleWatched(const wchar_t* name) {
+    for (int i = 0; i < s_watchCount; i++) {
+        if (_wcsicmp(name, s_watches[i].name) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 size_t ModuleImageSize(HMODULE module) {
