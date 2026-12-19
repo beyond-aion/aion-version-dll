@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <string>
 #include <vector>
 #include "code_patch.h"
 #include "module_load.h"
@@ -116,20 +117,21 @@ void RequestedLanguage(char (&language)[LANGUAGE_SIZE]) {
     if (!language[0]) {
         return;
     }
-    // the root of the client, above the folder of aion.bin: at the start the current folder is still bin64
-    char root[MAX_PATH];
-    DWORD length = GetModuleFileNameA(nullptr, root, MAX_PATH);
-    for (int up = 0; up < 2 && length; up++) {
-        char* slash = strrchr(root, '\\');
-        if (slash) {
-            *slash = 0;
-        }
+    // the root of the client, above the folder of aion.bin: at the start the current folder is still bin64. Wide, so that letters outside
+    // the code page of the system in the path do not turn into question marks
+    std::wstring root(MAX_PATH, L'\0');
+    DWORD length;
+    while ((length = GetModuleFileNameW(nullptr, root.data(), (DWORD)root.size())) == root.size() && root.size() < 32768) {
+        root.resize(root.size() * 2);
     }
-    char path[MAX_PATH];
-    sprintf_s(path, "%s\\L10N\\%s", root, language);
-    DWORD folder = GetFileAttributesA(path);
-    sprintf_s(path, "%s\\L10N\\%s.pak", root, language);
-    if ((folder == INVALID_FILE_ATTRIBUTES || !(folder & FILE_ATTRIBUTE_DIRECTORY)) && GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) {
+    root.resize(length < root.size() ? length : 0);
+    for (int up = 0; up < 2; up++) {
+        root.resize(min(root.size(), root.find_last_of(L'\\')));
+    }
+    std::wstring path = root + L"\\L10N\\" + std::wstring(language, language + strlen(language));
+    DWORD folder = GetFileAttributesW(path.c_str());
+    path += L".pak";
+    if ((folder == INVALID_FILE_ATTRIBUTES || !(folder & FILE_ATTRIBUTE_DIRECTORY)) && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
         MODULE_LOG("language fix: -lang:%s has no L10N\\%s or L10N\\%s.pak, the client chooses", language, language, language);
         language[0] = 0;
     }

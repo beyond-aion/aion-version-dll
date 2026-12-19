@@ -69,25 +69,29 @@ void OpenModsLog(HINSTANCE self) {
     if (slash) {
         *slash = 0;
     }
-    swprintf_s(g_modsIniPath, L"%s\\mods.ini", dir);
+    // a path too long leaves no settings file and no log rather than the abort of swprintf_s
+    if (_snwprintf_s(g_modsIniPath, _TRUNCATE, L"%s\\mods.ini", dir) < 0) {
+        g_modsIniPath[0] = 0;
+    }
     bool enabled;
     ReadSetting({ L"Logging", L"Enabled", Setting::Bool, &enabled, 0 });
     if (enabled) {
         bool perProcess;
         ReadSetting({ L"Logging", L"PerProcess", Setting::Bool, &perProcess, 0 });
         wchar_t logPath[MAX_PATH];
+        int length;
         if (perProcess) {
             // clients in different wine prefixes run under different wineservers, which do not see each other's sharing modes: both would write
             // version.log and the next start would overwrite a crash. Prefixes reuse process ids too, hence the start time
-            swprintf_s(logPath, L"%s\\version_%lu_%llu.log", dir, GetCurrentProcessId(), GetTickCount64());
+            length = _snwprintf_s(logPath, _TRUNCATE, L"%s\\version_%lu_%llu.log", dir, GetCurrentProcessId(), GetTickCount64());
         } else {
-            swprintf_s(logPath, L"%s\\version.log", dir);
+            length = _snwprintf_s(logPath, _TRUNCATE, L"%s\\version.log", dir);
         }
-        s_log = _wfsopen(logPath, L"w", _SH_DENYWR);
-        if (!s_log) {
+        s_log = length >= 0 ? _wfsopen(logPath, L"w", _SH_DENYWR) : nullptr;
+        if (!s_log && length >= 0) {
             // another client from the same folder still holds the log
-            swprintf_s(logPath, L"%s\\version_%lu.log", dir, GetCurrentProcessId());
-            s_log = _wfsopen(logPath, L"w", _SH_DENYWR);
+            length = _snwprintf_s(logPath, _TRUNCATE, L"%s\\version_%lu.log", dir, GetCurrentProcessId());
+            s_log = length >= 0 ? _wfsopen(logPath, L"w", _SH_DENYWR) : nullptr;
         }
     }
     g_moduleLog = ModsLog;

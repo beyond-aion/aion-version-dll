@@ -93,6 +93,17 @@ static bool LoadShader(const ShaderKey& key, std::string& code) {
         code.resize(header.size);
         ok = ReadFile(file, code.data(), header.size, &read, nullptr) && read == header.size;
     }
+    // D3DX reads the code up to its end token with no length, so a file whose end did not reach the disk, as after a power cut, is
+    // compiled again: a version token of a vertex or pixel shader first, the end token last
+    if (ok) {
+        DWORD first, last;
+        ok = header.size >= 8 && header.size % 4 == 0;
+        if (ok) {
+            memcpy(&first, code.data(), 4);
+            memcpy(&last, code.data() + header.size - 4, 4);
+            ok = ((first >> 16) == 0xFFFE || (first >> 16) == 0xFFFF) && last == 0x0000FFFF;
+        }
+    }
     CloseHandle(file);
     return ok;
 }
