@@ -38,6 +38,9 @@ static HRAWINPUT s_lastRawInput;
 // cursor is then put where the client put it back last, the moves from where it was pinned are dropped, and the turn goes on as soon as the
 // client puts it back there again.
 static bool s_releasedMidTurn;
+static ULONGLONG s_releasedAt;
+// how long the client reads the point it put the cursor at after it let go of a turn with a button held: it turns on within a frame or two
+static const ULONGLONG RELEASED_READ_MS = 100;
 static POINT s_pinned;
 // A click with a hand that trembles a little stays a click: after a mouse button goes down, the client sees no move until the cursor has gone
 // SM_CXDRAG or SM_CYDRAG pixels from where it was pressed, as Windows does before a drag, and the button goes up where it went down.
@@ -366,6 +369,13 @@ static BOOL WINAPI zzGetCursorPos(_Out_ LPPOINT lpPoint) {
         *lpPoint = s_pressedAt;
         return TRUE;
     }
+    // the client let go of the capture in the middle of a turn with a button still held and turns on from the point it put the cursor at;
+    // the cursor is put there for it, but that need not stay (under XWayland the next read gives the pointer back at the press point, and
+    // the camera jumps by the difference), so for a moment it reads that point itself
+    if (s_releasedMidTurn && AnyButtonHeld() && GetTickCount64() - s_releasedAt < RELEASED_READ_MS) {
+        *lpPoint = s_warp;
+        return TRUE;
+    }
     if (TurnLeft()) {
         *lpPoint = s_warp;
         return TRUE;
@@ -382,6 +392,7 @@ static BOOL WINAPI zzReleaseCapture() {
             if (AnyButtonHeld()) {
                 real_SetCursorPos(s_warp.x, s_warp.y);
                 s_releasedMidTurn = true;
+                s_releasedAt = GetTickCount64();
             }
         }
     }
