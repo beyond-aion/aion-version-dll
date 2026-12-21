@@ -106,6 +106,7 @@ void InstallGeneralPassLightFixOnLoad();
 void InstallCubeMapFovFixOnLoad();
 void InstallFlatBoxVisibilityFixOnLoad();
 void InstallFadeDepthWriteFixOnLoad();
+void InstallShadowMaskInstancingFixOnLoad();
 void InstallPssmFarCascadeRefreshFixOnLoad();
 void InstallScreenshotFix();
 
@@ -202,6 +203,7 @@ static const InstallEntry PROCESS_FIXES[] = {
     { "cube_map_fov_fix", nullptr, [](HMODULE) { InstallCubeMapFovFixOnLoad(); } },
     { "flat_box_visibility_fix", nullptr, [](HMODULE) { InstallFlatBoxVisibilityFixOnLoad(); } },
     { "fade_depth_write_fix", nullptr, [](HMODULE) { InstallFadeDepthWriteFixOnLoad(); } },
+    { "shadow_mask_instancing_fix", nullptr, [](HMODULE) { InstallShadowMaskInstancingFixOnLoad(); } },
     { "pssm_far_cascade_refresh_fix", nullptr, [](HMODULE) { InstallPssmFarCascadeRefreshFixOnLoad(); } },
     { "screenshot_fix", nullptr, [](HMODULE) { InstallScreenshotFix(); } },
 };

@@ -15,6 +15,7 @@
         cube_map_fov_fix     waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         flat_box_visibility_fix waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         fade_depth_write_fix waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
+        shadow_mask_instancing_fix waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         pssm_far_cascade_refresh_fix waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         screenshot_fix       waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
         glyph_cells          waiting            -                            writes 0/0, hooks 0/0, searches 0, misses 0, ambiguous 0
@@ -36,6 +37,7 @@
         cube_map_fov_fix     applied            XRenderD3D9.dll+137720       writes 0/0, hooks 1/1, searches 1, misses 0, ambiguous 0
         flat_box_visibility_fix applied            Cry3DEngine.dll+162000       writes 0/0, hooks 1/1, searches 2, misses 0, ambiguous 0
         fade_depth_write_fix applied            XRenderD3D9.dll+A6768        writes 0/0, hooks 2/2, searches 1, misses 0, ambiguous 0
+        shadow_mask_instancing_fix applied            XRenderD3D9.dll+90A3C        writes 1/1, hooks 0/0, searches 3, misses 0, ambiguous 0
         pssm_far_cascade_refresh_fix applied            XRenderD3D9.dll+E3AA0        writes 0/0, hooks 1/1, searches 2, misses 0, ambiguous 0
         screenshot_fix       applied            XRenderD3D9.dll+1370F0       writes 0/0, hooks 2/2, searches 2, misses 0, ambiguous 0
         glyph_cells          applied            CryFont.dll+578FA            writes 1/1, hooks 0/0, searches 1, misses 0, ambiguous 0

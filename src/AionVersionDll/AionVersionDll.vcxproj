@@ -147,6 +147,7 @@
     <ClCompile Include="cube_map_fov_fix.cpp" />
     <ClCompile Include="flat_box_visibility_fix.cpp" />
     <ClCompile Include="fade_depth_write_fix.cpp" />
+    <ClCompile Include="shadow_mask_instancing_fix.cpp" />
     <ClCompile Include="pssm_far_cascade_refresh_fix.cpp" />
     <ClCompile Include="light_rect_fix.cpp" />
     <ClCompile Include="module_load.cpp" />
