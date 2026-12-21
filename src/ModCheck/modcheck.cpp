@@ -15,9 +15,6 @@
 
 void InstallPatch(HINSTANCE self);
 
-// the modules in the order the client loads them; Game.dll last, whose mods end with the final summary
-static const wchar_t* const MODULES[] = { L"CrySystem.dll", L"CryFont.dll", L"XRenderD3D9.dll", L"CryAnimation.dll", L"Cry3DEngine.dll",
-    L"CryPhysics.dll", L"Game.dll" };
 // the modules that older sets of dumps lack, needed only when something of the mods.ini waits for them
 static const wchar_t* const OPTIONAL_MODULES[] = { L"CryPhysics.dll" };
 
@@ -127,7 +124,7 @@ int wmain(int argc, wchar_t** argv) {
     InstallPatch(GetModuleHandleW(nullptr));
     int mapped = client ? 1 : 0;
     int expected = 1;
-    for (const wchar_t* name : MODULES) {
+    for (const wchar_t* name : DUMP_MODULES) {
         bool required = !IsOptional(name) || IsModuleWatched(name);
         HMODULE module = required || HasDump(folder, name) ? LoadDump(folder, name) : nullptr;
         expected += required || module ? 1 : 0;

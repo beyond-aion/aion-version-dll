@@ -15,8 +15,8 @@ struct Watch {
     DllEntry_t realEntry;
 };
 
-// every mod and fix that waits for a DLL takes one, as do the module dumps: 22 with all of them on
-static Watch s_watches[32];
+// every mod and fix that waits for a DLL takes one, plus one per DLL when dumping modules
+static Watch s_watches[32 + _countof(DUMP_MODULES)];
 static int s_watchCount = 0;
 static PVOID s_ldrCookie = nullptr;
 

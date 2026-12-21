@@ -8,10 +8,10 @@
 
 // The client takes its language from a list of those its country code allows (cc 1: ENU, DEU, FRA; 7: RUS; ...), whatever -lang: asks
 // for, and then stops with "This program is unavailable in your country" unless L10N/<language>/cc.ini has the code of cc.ini in the root
-// (or of -cc:, which aion.bin stores in the registry). aion.bin, CrySystem, CryFont, XRenderD3D9 and Game.dll each have their own copy of
-// that code. Any language with any code: in each of them the comparisons that lead to the message are taken out (4.6 has two, the second
-// for its L10N/<cc>_<language> folders), and a -lang: whose folder or .pak is in L10N goes into the language the module keeps once chosen,
-// which it then takes as it is, without the list.
+// (or of -cc:, which aion.bin stores in the registry). aion.bin, CrySystem, CryFont, CryMovie, CrySoundSystem, XRenderD3D9 and
+// Game.dll each have their own copy of that code. Any language with any code: in each of them the comparisons that lead to the
+// message are taken out (4.6 has two, the second for its L10N/<cc>_<language> folders), and a -lang: whose folder or .pak is in
+// L10N goes into the language the module keeps once chosen, which it then takes as it is, without the list.
 
 namespace {
 
@@ -173,7 +173,7 @@ void InstallLanguageFix() {
         InstallScope scope("language_fix");
         LocateThenApply(ClientModule(), LocatePlaces, ApplyPlacesToClient);
     }
-    for (const wchar_t* name : { L"CrySystem.dll", L"CryFont.dll", L"XRenderD3D9.dll", L"Game.dll" }) {
+    for (const wchar_t* name : { L"CrySystem.dll", L"CryFont.dll", L"XRenderD3D9.dll", L"CryMovie.dll", L"CrySoundSystem.dll", L"Game.dll" }) {
         OnModuleLoad(name, InstallOnModule, true);
     }
 }

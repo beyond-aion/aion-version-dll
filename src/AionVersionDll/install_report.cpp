@@ -1,7 +1,9 @@
 #include "install_report.h"
+#include "module_load.h"
 #include "mods_log.h"
 #include <detours/detours.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // A fixed table, as the fixes and mods install under the loader lock, where allocating is best avoided.
@@ -165,7 +167,7 @@ struct NamedImage {
     const BYTE* base;
     size_t size;
 };
-static NamedImage s_images[8];
+static NamedImage s_images[1 + _countof(DUMP_MODULES)]; // aion.bin and the DLLs
 static int s_imageCount = 0;
 
 static HMODULE s_clientModule = nullptr;

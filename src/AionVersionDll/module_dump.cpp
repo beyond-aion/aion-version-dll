@@ -8,9 +8,6 @@
 // changes a module before its entry point either. The file holds the image as it lies in memory, every byte at its RVA; modcheck puts it back at the
 // same base, as the method tables and other data hold absolute addresses.
 
-static const wchar_t* const MODULES[] = { L"Game.dll", L"CrySystem.dll", L"CryFont.dll", L"XRenderD3D9.dll", L"Cry3DEngine.dll",
-    L"CryAnimation.dll", L"CryPhysics.dll" };
-
 static void Dump(HMODULE module) {
     wchar_t path[MAX_PATH], name[MAX_PATH];
     GetModuleFileNameW(module, name, MAX_PATH);
@@ -70,7 +67,7 @@ void InstallModuleDumps() {
     if (!s_enabled) {
         return;
     }
-    for (const wchar_t* name : MODULES) {
+    for (const wchar_t* name : DUMP_MODULES) {
         OnModuleLoad(name, wcscmp(name, L"Game.dll") == 0 ? DumpWithClient : Dump, true);
     }
 }
