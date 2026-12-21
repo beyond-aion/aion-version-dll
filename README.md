@@ -39,6 +39,7 @@ The DLL automatically applies fixes for the following problems:
 - no walls that go dark and back with a slight turn of the camera, as at the Gelkmaros fortress, when using the High Quality engine
 - no straight seams in the sky that water and other shiny surfaces reflect
 - no pale straight-edged slabs that come and go on the water of ponds lit from below, as in Cygnea, Kaldor and Enshar
+- the shadows of distant objects show up within seconds of arriving, as that of the bridge over the lava at Geroch Caldera, instead of only once the camera moves
 - windows and other animations of the interface move with every frame on Windows instead of in steps 64 times a second
 - shaders are compiled once and kept in `Shaders\Cache\vdll`, so after a crash the game no longer compiles them all again, which made the login screen and the first minutes of play stutter
 - with DXVK, every client running at once has a shader cache of its own; DXVK gives one only to the first
