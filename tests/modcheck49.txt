@@ -41,7 +41,7 @@
         mimalloc             applied            CrySystem.dll+78850          writes 2/2, hooks 10/10, searches 5, misses 0, ambiguous 0
         fast_xml             applied            CrySystem.dll+95C90          writes 0/0, hooks 1/1, searches 1, misses 0, ambiguous 0
         animation_lod        applied            CryAnimation.dll+ED190       writes 1/1, hooks 1/1, searches 1, misses 0, ambiguous 0
-        ui_texture_cache     applied            XRenderD3D9.dll+2E3DE0       writes 2/2, hooks 0/0, searches 4, misses 1, ambiguous 0
+        ui_texture_cache     applied            XRenderD3D9.dll+2E3DE0       writes 2/2, hooks 0/0, searches 3, misses 0, ambiguous 0
         plain_system_cfg     applied            CrySystem.dll+52460          writes 0/0, hooks 2/2, searches 4, misses 0, ambiguous 0
         graphics_options     applied            CrySystem.dll+2D102          writes 2/2, hooks 0/0, searches 0, misses 0, ambiguous 0
         color_tag_fix        not_applicable     -                            writes 0/0, hooks 0/0, searches 3, misses 0, ambiguous 0
