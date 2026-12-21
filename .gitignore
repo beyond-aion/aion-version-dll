@@ -12,4 +12,5 @@ x86/
 # Package managers
 vcpkg_installed/
 packages/*
+src/packages/*
 !packages/repositories.config
