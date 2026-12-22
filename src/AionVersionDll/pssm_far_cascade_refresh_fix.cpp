@@ -14,7 +14,9 @@
 // found: no mesh finished streaming in the meantime.
 //
 // Now each request of the engine keeps the flag at 1 for 10 s after it, so the far cascades are drawn again every 1.5 s while what was
-// just loaded settles. One such drawing costs a frame a few milliseconds more; there are none while nothing is being loaded.
+// just loaded settles. One such drawing costs a frame a few milliseconds more; there are none while nothing is being loaded. Our 1 is
+// taken back after each call that did not draw yet (the function times the 1.5 s apart from the flag): left there, it would hide the next
+// request of the engine, also a 1, and the 10 s would not start again.
 //
 // The place: the flag is the one the request function sets: mov eax, [flag]; mov ecx, 1; cmp eax, 2; cmovnz eax, ecx; mov [flag], eax,
 // the only such sequence; the cascade function, hooked, is the only one reading it into ecx (mov ecx, [flag]). 0xC36708 in 4.8.
@@ -24,24 +26,23 @@ namespace {
 typedef unsigned __int64(__fastcall* UpdateCascades_t)(void* shadow, void* camera, void* sun);
 UpdateCascades_t g_realUpdate = nullptr;
 volatile int* g_flag = nullptr;
-bool g_ours = false;
 ULONGLONG g_lastRequest = 0;
 const ULONGLONG kRefreshMs = 10000;
 
 unsigned __int64 __fastcall UpdateCascadesHook(void* shadow, void* camera, void* sun) {
     ULONGLONG now = GetTickCount64();
-    int flag = *g_flag;
-    if (flag != 0 && !(g_ours && flag == 1)) {
+    bool ours = false;
+    if (*g_flag != 0) {
         g_lastRequest = now;
-        g_ours = false;
-    } else if (flag == 0) {
-        g_ours = false;
-        if (g_lastRequest && now - g_lastRequest < kRefreshMs) {
-            *g_flag = 1;
-            g_ours = true;
-        }
+    } else if (g_lastRequest && now - g_lastRequest < kRefreshMs) {
+        *g_flag = 1;
+        ours = true;
     }
-    return g_realUpdate(shadow, camera, sun);
+    unsigned __int64 result = g_realUpdate(shadow, camera, sun);
+    if (ours && *g_flag == 1) {
+        *g_flag = 0;
+    }
+    return result;
 }
 
 struct Place {
