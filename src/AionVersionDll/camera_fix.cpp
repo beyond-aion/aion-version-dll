@@ -34,14 +34,11 @@ static RECT s_previousClip;
 static bool s_clipped;
 static double s_speed, s_restX, s_restY;
 static HRAWINPUT s_lastRawInput;
-// After a hitch the client may let go of the mouse capture in the middle of a turn and still turn on without it, by the real cursor. That
-// cursor is then put where the client put it back last, the moves from where it was pinned are dropped, and the turn goes on as soon as the
-// client puts it back there again.
-static bool s_releasedMidTurn;
-static ULONGLONG s_releasedAt;
-// how long the client reads the point it put the cursor at after it let go of a turn with a button held: it turns on within a frame or two
-static const ULONGLONG RELEASED_READ_MS = 100;
-static POINT s_pinned;
+// Where the client put the cursor when the turn began, the centre of the screen: it puts it back there after every move of the turn.
+static POINT s_centre;
+// The client lets go of the mouse capture when any mouse button goes up (the left one, pressed to run while the right one turns), but turns
+// on while the other is held, so the turn goes on as well. If it ends its turn then, it puts the cursor back to where the turn began.
+static bool s_captureReleased;
 // A click with a hand that trembles a little stays a click: after a mouse button goes down, the client sees no move until the cursor has gone
 // SM_CXDRAG or SM_CYDRAG pixels from where it was pressed, as Windows does before a drag, and the button goes up where it went down.
 static bool s_deadZone;
@@ -213,8 +210,8 @@ static void StartTurning(int x, int y) {
     }
     RECT pin = { cursor.x, cursor.y, cursor.x + 1, cursor.y + 1 };
     s_clipped = known && ClipCursor(&pin) != FALSE;
-    s_pinned = cursor;
-    s_releasedMidTurn = false;
+    s_centre = { x, y };
+    s_captureReleased = false;
     s_deadZone = false;
     s_turning = true;
 }
@@ -341,10 +338,11 @@ static BOOL WINAPI zzSetCursorPos(_In_ int X, _In_ int Y) {
         return TRUE;
     }
     if (s_rawInput && onWindowThread && fromGame) {
-        if (!s_turning && AnyButtonHeld() && (GetCapture() == s_window || (s_releasedMidTurn && X == s_warp.x && Y == s_warp.y))) {
+        if (s_turning && s_captureReleased && (X != s_centre.x || Y != s_centre.y)) {
+            StopTurning();
+        } else if (!s_turning && AnyButtonHeld() && GetCapture() == s_window) {
             StartTurning(X, Y);
         }
-        s_releasedMidTurn = false;
         if (s_turning) {
             // the client reads where the cursor went from the next mouse move, as Windows used to send one
             s_virtual = { X, Y };
@@ -369,13 +367,6 @@ static BOOL WINAPI zzGetCursorPos(_Out_ LPPOINT lpPoint) {
         *lpPoint = s_pressedAt;
         return TRUE;
     }
-    // the client let go of the capture in the middle of a turn with a button still held and turns on from the point it put the cursor at;
-    // the cursor is put there for it, but that need not stay (under XWayland the next read gives the pointer back at the press point, and
-    // the camera jumps by the difference), so for a moment it reads that point itself
-    if (s_releasedMidTurn && AnyButtonHeld() && GetTickCount64() - s_releasedAt < RELEASED_READ_MS) {
-        *lpPoint = s_warp;
-        return TRUE;
-    }
     if (TurnLeft()) {
         *lpPoint = s_warp;
         return TRUE;
@@ -387,12 +378,13 @@ static BOOL WINAPI zzReleaseCapture() {
     if (s_turning && FromGame(_ReturnAddress())) {
         if (GetForegroundWindow() != s_window) {
             LeaveTurn();
+        } else if (AnyButtonHeld() && s_warp.x == s_centre.x && s_warp.y == s_centre.y) {
+            s_captureReleased = true;
         } else {
+            // the cursor was put back to where the turn began before the capture went
             StopTurning();
             if (AnyButtonHeld()) {
                 real_SetCursorPos(s_warp.x, s_warp.y);
-                s_releasedMidTurn = true;
-                s_releasedAt = GetTickCount64();
             }
         }
     }
@@ -480,7 +472,7 @@ static void OnButton(MSG* msg, bool removed) {
         if (s_turnLeft && GetForegroundWindow() == s_window) {
             s_turnLeft = false; // a new press after the return, before the client ended the left turn
         }
-        if (!s_turning && !s_releasedMidTurn && !s_deadZone) {
+        if (!s_turning && !s_deadZone) {
             s_pressedAt = msg->pt;
             s_deadZone = true;
         }
@@ -519,9 +511,6 @@ static BOOL WINAPI zzPeekMessageA(_Out_ LPMSG lpMsg, _In_opt_ HWND hWnd, _In_ UI
             StopTurning();
         }
     }
-    if (s_releasedMidTurn && OnWindowThread() && !AnyButtonHeld()) {
-        s_releasedMidTurn = false;
-    }
     if (s_deadZone && OnWindowThread() && (!AnyButtonHeld() || GetForegroundWindow() != s_window)) {
         s_deadZone = false;
     }
@@ -552,7 +541,7 @@ static BOOL WINAPI zzPeekMessageA(_Out_ LPMSG lpMsg, _In_opt_ HWND hWnd, _In_ UI
         }
         // positions of the real cursor, which stays put while turning
         bool drop = (lpMsg->message == WM_MOUSEMOVE && lpMsg->hwnd == s_window
-                        && (s_turning || TurnLeft() || (s_releasedMidTurn && lpMsg->pt.x == s_pinned.x && lpMsg->pt.y == s_pinned.y) || StaysInDeadZone(lpMsg->pt)))
+                        && (s_turning || TurnLeft() || StaysInDeadZone(lpMsg->pt)))
             || !TranslatePrintScreen(lpMsg, wRemoveMsg & PM_REMOVE);
         if (drop) {
             if (!(wRemoveMsg & PM_REMOVE)) {
