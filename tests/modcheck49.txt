@@ -70,6 +70,7 @@
         multi_client         applied            Game.dll+12F0AE              writes 1/1, hooks 0/0, searches 2, misses 0, ambiguous 0
         skip_agreement       applied            Game.dll+31F0BD              writes 1/1, hooks 0/0, searches 1, misses 0, ambiguous 0
         quick_destroy        applied            Game.dll+741A4A              writes 4/4, hooks 0/0, searches 7, misses 0, ambiguous 0
+        quickbar_item        applied            Game.dll+8629E0              writes 2/2, hooks 8/8, searches 9, misses 0, ambiguous 0
         skip_logo            applied            Game.dll+5E57F9              writes 6/6, hooks 0/0, searches 2, misses 0, ambiguous 0
         fast_load            applied            Game.dll+129E30              writes 0/0, hooks 3/3, searches 7, misses 1, ambiguous 0
         table_dump           applied            Game.dll+9E2250              writes 1/1, hooks 12/12, searches 44, misses 0, ambiguous 0

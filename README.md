@@ -106,6 +106,7 @@ Optional additions, all off by default; `mods.ini` describes the settings of eac
 - **Multi client:** more than two clients at once.
 - **Skip agreement:** skips the user agreement on login.
 - **Quick destroy:** a yes-or-no question instead of typing a word for the items that ask for one before they are destroyed.
+- **Quickbar:** a piece of equipment dropped on the quickbar stays that very one when you carry several of the same kind, also after logging in again.
 - **Faster loading (`LoadingMode`):** faster start and exit; 4.x clients also keep the large tables (items, skills, NPCs) as dumps in `Data/Dump` (about 200 MB), as 5.x clients do. `LoadingMode=2` also skips the logo and the picture after quitting.
 - **Mimalloc:** [mimalloc](https://github.com/microsoft/mimalloc) in place of the game's memory allocators: faster loading and can improve performance overall, for 600 MB to 1 GB more memory.
 - **Fast XML:** reads the game's XML files with [pugixml](https://pugixml.org) instead of the game's expat; loading them on a map change takes a third less time, with the same contents.

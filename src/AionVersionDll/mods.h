@@ -28,6 +28,7 @@ struct ModsConfig {
     bool multiClient;
     bool skipAgreement;
     bool skipTypedConfirm;
+    bool quickbarItem;
     bool uiScaleFit;
     int largeGlyphFrom; // pixel height
     int fastStart; // FAST_START_*
@@ -114,6 +115,8 @@ void InstallMultiClient(HMODULE game);
 void InstallSkipAgreement(HMODULE game);
 /// Shows the usual yes-or-no question instead of the ones that ask to type a word.
 void InstallQuickDestroy(HMODULE game);
+/// Binds quickbar slots to the very piece of equipment dropped on them, not to any of the same kind.
+void InstallQuickbarItem(HMODULE game);
 /// The start-up shortcuts outside Game.dll; must be called inside an open Detours transaction.
 void InstallFastStart();
 void InstallSkipLogo(HMODULE game);
