@@ -1,0 +1,48 @@
+Copyright (c) 2019-2026 Beyond Aion and contributors
+
+Aion-Version-Dll as a whole is licensed under the GNU General Public License v3.0, see LICENSE, with this exception:
+
+  Additional permission under GNU GPL version 3 section 7: if you modify this Program, or any covered work, by linking
+  or combining it with the Aion game client (any version, original or modified), the licensors of this Program grant
+  you additional permission to convey the resulting work. The Corresponding Source for such a combination need not
+  include the source code of the game client, but must include that of this Program and of your changes to it.
+
+It started as a fork of https://github.com/zzsort/Aion-Version-Dll and contains or links the following works,
+which their authors published under the MIT License. Their notices stay in force for those parts:
+
+- Aion-Version-Dll (the original project)
+  Copyright (c) 2018 zzsort
+- Custom-GetProcAddress, https://github.com/AbdouRoumi/Custom-GetProcAddress (in stack_fix_x64.cpp)
+  by AbdouRoumi
+- Detours, https://github.com/microsoft/Detours
+  Copyright (c) Microsoft Corporation
+- libdeflate, https://github.com/ebiggers/libdeflate
+  Copyright 2016 Eric Biggers
+  Copyright 2024 Google LLC
+- mimalloc, https://github.com/microsoft/mimalloc
+  Copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen
+- pugixml, https://github.com/zeux/pugixml
+  Copyright (c) 2006-2026 Arseny Kapoulkine
+
+The font in dxvk_hud_font.h comes from DXVK under the zlib/libpng license, its glyphs from Source Code Pro by Adobe
+under the SIL Open Font License 1.1; see the notice in that file.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

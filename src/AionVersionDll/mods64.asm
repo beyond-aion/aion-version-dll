@@ -5,6 +5,14 @@ EXTERN QuestTokenIndex: PROC
 EXTERN g_questTokenTable: QWORD
 EXTERN g_questTokenEnd: QWORD
 EXTERN g_questTokenLoop: QWORD
+EXTERN g_generalPassResume: QWORD
+EXTERN g_currentLightOffset: QWORD
+EXTERN g_itemLightCountOffset: QWORD
+EXTERN g_itemLightsOffset: QWORD
+EXTERN g_fadeDepthOffResume: QWORD
+EXTERN g_fadeDepthLockResume: QWORD
+EXTERN g_fadeFlagsOffset: QWORD
+EXTERN g_fadeDepthLock: BYTE
 
 .code
 
@@ -125,5 +133,43 @@ QuestTokenStub PROC
   pop rax
   jmp qword ptr [g_questTokenLoop]
 QuestTokenStub ENDP
+
+; Entered in place of the renderer's general pass with the renderer in rcx (general_pass_light_fix.cpp): when it has no current light
+; and the item has lights, makes the first of them current, then goes on into the pass. Changes rax and the flags only.
+GeneralPassLightStub PROC
+  mov rax, g_currentLightOffset
+  cmp qword ptr [rcx + rax], 0
+  jne resume
+  mov rax, g_itemLightCountOffset
+  cmp dword ptr [rcx + rax], 0
+  jle resume
+  push rdx
+  mov rax, g_itemLightsOffset
+  mov rdx, qword ptr [rcx + rax]
+  mov rax, g_currentLightOffset
+  mov qword ptr [rcx + rax], rdx
+  pop rdx
+resume:
+  jmp qword ptr [g_generalPassResume]
+GeneralPassLightStub ENDP
+
+; Entered in the renderer's setting of an object's alpha where the shader does not keep depth writes: notes that the lock is due.
+FadeDepthOffStub PROC
+  mov byte ptr [g_fadeDepthLock], 1
+  jmp qword ptr [g_fadeDepthOffResume]
+FadeDepthOffStub ENDP
+
+; Entered after its SetState call, before or dword [rbx+flags], 210h: sets the depth write lock (40h) when it is due.
+FadeDepthLockStub PROC
+  cmp byte ptr [g_fadeDepthLock], 0
+  je resume
+  mov byte ptr [g_fadeDepthLock], 0
+  push rax
+  mov rax, g_fadeFlagsOffset
+  or dword ptr [rbx + rax], 40h
+  pop rax
+resume:
+  jmp qword ptr [g_fadeDepthLockResume]
+FadeDepthLockStub ENDP
 
 END

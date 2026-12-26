@@ -4,8 +4,10 @@
 #include <stdio.h>
 #include <vector>
 #include <detours/detours.h>
+#include "install_report.h"
 #include "dxvk_hud_font.h"
 #include <math.h>
+#include <atomic>
 
 // Text size of the DXVK HUD, and the chat tab text color for the label.
 static constexpr int FONT_SIZE = 16;
@@ -62,9 +64,9 @@ static bool Failed(HRESULT result, int step, const char* what) {
 }
 
 // Where the text was drawn last, in back buffer pixels, and the size of the back buffer, for dragging it with the mouse.
-static volatile LONG s_textLeft, s_textTop, s_textWidth, s_textHeight;
-static volatile LONG s_backBufferWidth, s_backBufferHeight;
-static volatile bool s_textVisible = false;
+static std::atomic<LONG> s_textLeft, s_textTop, s_textWidth, s_textHeight;
+static std::atomic<LONG> s_backBufferWidth, s_backBufferHeight;
+static std::atomic<bool> s_textVisible = false;
 
 static HWND s_window = nullptr;
 static WNDPROC real_WindowProc = nullptr;
@@ -446,7 +448,14 @@ static void HookWindow(HWND window) {
 
 static HRESULT STDMETHODCALLTYPE zzPresent(IDirect3DDevice9* device, const RECT* src, const RECT* dst, HWND window, const RGNDATA* dirty) {
     DrawOverlay(device);
-    return real_Present(device, src, dst, window, dirty);
+    if (!g_frameStatSeconds) {
+        return real_Present(device, src, dst, window, dirty);
+    }
+    LARGE_INTEGER before;
+    FrameStatBeforePresent(before);
+    HRESULT result = real_Present(device, src, dst, window, dirty);
+    FrameStatAfterPresent(before);
+    return result;
 }
 
 static HRESULT STDMETHODCALLTYPE zzReset(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params) {
@@ -462,7 +471,9 @@ static HRESULT STDMETHODCALLTYPE zzReset(IDirect3DDevice9* device, D3DPRESENT_PA
     return result;
 }
 
-static IDirect3DDevice9* volatile s_device = nullptr;
+static std::atomic<IDirect3DDevice9*> s_device = nullptr;
+// the thread that made the device and renders with it; KeepOverlayHooks runs from the message hooks of every thread
+static DWORD s_deviceThread = 0;
 
 static ULONG STDMETHODCALLTYPE zzRelease(IDirect3DDevice9* device) {
     ULONG references = real_Release(device);
@@ -474,10 +485,11 @@ static ULONG STDMETHODCALLTYPE zzRelease(IDirect3DDevice9* device) {
 
 /// Puts the text's Present, Reset and Release into the device's method table again when something else wrote over them, and keeps what
 /// it wrote as the methods to call on. RivaTuner gives the device its own copy of the table and later restores the methods of
-/// d3d9.dll in it, so a hook placed once, in the table or in the code of d3d9.dll, stops being called.
+/// d3d9.dll in it, so a hook placed once, in the table or in the code of d3d9.dll, stops being called. Only on the device's thread: on
+/// another one the device could be released meanwhile, or the table written twice at once.
 void KeepOverlayHooks() {
     IDirect3DDevice9* device = s_device;
-    if (!device) {
+    if (!device || GetCurrentThreadId() != s_deviceThread) {
         return;
     }
     void** vtable = *(void***)device;
@@ -511,6 +523,7 @@ static HRESULT STDMETHODCALLTYPE zzCreateDevice(IDirect3D9* d3d, UINT adapter, D
     HRESULT result = real_CreateDevice(d3d, adapter, type, window, flags, params, device);
     ModsLog("overlay: CreateDevice type=%d flags=%08lx windowed=%d result=%08lx", type, flags, params ? params->Windowed : -1, result);
     if (SUCCEEDED(result) && *device && !s_device) {
+        s_deviceThread = GetCurrentThreadId();
         s_device = *device;
         KeepOverlayHooks();
         HookWindow(params && params->hDeviceWindow ? params->hDeviceWindow : window);
@@ -524,8 +537,8 @@ static IDirect3D9* WINAPI zzDirect3DCreate9(UINT sdkVersion) {
         real_CreateDevice = (CreateDevice_t)(*(void***)d3d)[16];
         DetourTransactionBegin();
         DetourUpdateThread(GetCurrentThread());
-        DetourAttach(&(PVOID&)real_CreateDevice, zzCreateDevice);
-        LONG error = DetourTransactionCommit();
+        AttachHook(&(PVOID&)real_CreateDevice, zzCreateDevice);
+        LONG error = CommitHooks();
         ModsLog("overlay: CreateDevice hook committed: %ld", error);
     }
     return d3d;
@@ -540,6 +553,6 @@ void InstallOverlay() {
     real_Direct3DCreate9 = d3d9 ? (Direct3DCreate9_t)GetProcAddress(d3d9, "Direct3DCreate9") : nullptr;
     ModsLog("overlay: Direct3DCreate9=%p", real_Direct3DCreate9);
     if (real_Direct3DCreate9) {
-        DetourAttach(&(PVOID&)real_Direct3DCreate9, zzDirect3DCreate9);
+        AttachHook(&(PVOID&)real_Direct3DCreate9, zzDirect3DCreate9);
     }
 }

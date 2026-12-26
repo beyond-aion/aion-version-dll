@@ -204,6 +204,11 @@ bool HasImportStubs(HMODULE module) {
 }
 
 void RestoreImportCalls(HMODULE module) {
+    // it runs the stubs of the packer to see where they lead
+    if (g_dryRun) {
+        ModsLog("fast start: import calls of %p left as they are in a dry run", module);
+        return;
+    }
     BYTE* base = (BYTE*)module;
     if (!FindPacker(base)) {
         return;
@@ -282,6 +287,9 @@ void RestoreImportCalls(HMODULE module) {
     }
     VirtualProtect(text, textEnd - text, old, &old);
     FlushInstructionCache(GetCurrentProcess(), text, textEnd - text);
+    if (!patches.empty()) {
+        ReportWrite(patches[0].at, true);
+    }
     QueryPerformanceCounter(&ended);
     ModsLog("fast start: %zu of %zu import calls restored, %zu functions, %.0f ms", patches.size(), sites.size(), used,
         (ended.QuadPart - started.QuadPart) * 1000.0 / frequency.QuadPart);
