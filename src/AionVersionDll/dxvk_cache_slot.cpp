@@ -79,7 +79,7 @@ long long FileSize(const std::wstring& path) {
 /// An existing slot keeps its own version, even if a different build left a larger cache in another slot. Otherwise
 /// DXVK discards the copied cache on every launch after an update. Only a new slot can be seeded without a version.
 struct Cache {
-    long long bytes; // -1 only for a new slot
+    long long bytes; // -1 without a binary
     std::string version;
 
     bool CanReplace(const Cache& other) const {
@@ -89,18 +89,20 @@ struct Cache {
 
 Cache ReadCache(const std::wstring& path) {
     long long bytes = FileSize(path + L".dxvk.bin");
+    if (bytes == -1) {
+        return { -1, {} }; // a LUT alone, as an interrupted copy leaves it, is of no use to DXVK
+    }
     std::wstring lut = path + L".dxvk.lut";
     HANDLE file = CreateFileW(lut.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (file == INVALID_HANDLE_VALUE) {
-        bool empty = bytes == -1 && GetLastError() == ERROR_FILE_NOT_FOUND;
-        return { empty ? -1 : 0, {} };
+        return { 0, {} };
     }
     // The LUT starts with "DXVK", a 16-bit length and DXVK_VERSION.
     char header[6 + 128];
     DWORD read;
     bool ok = ReadFile(file, header, sizeof(header), &read, nullptr) && read >= 6 && !memcmp(header, "DXVK", 4);
     CloseHandle(file);
-    if (!ok || bytes < 0) {
+    if (!ok) {
         return { 0, {} };
     }
     WORD length;
@@ -111,7 +113,8 @@ Cache ReadCache(const std::wstring& path) {
 /// Keep the old binary until its matching LUT has been replaced as well.
 bool PublishCache(const std::wstring& bin, const std::wstring& lut) {
     std::wstring backup = bin + L".bak";
-    bool hadBin = MoveFileW(bin.c_str(), backup.c_str()) != FALSE;
+    // a backup left by a client that was killed here must not block every later copy
+    bool hadBin = MoveFileExW(bin.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
     if (!hadBin && GetLastError() != ERROR_FILE_NOT_FOUND) {
         return false;
     }
