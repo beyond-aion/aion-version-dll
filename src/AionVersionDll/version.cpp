@@ -97,6 +97,7 @@ void InstallPetDecorationFix(HMODULE game);
 void InstallFreeRegionNamesFix(HMODULE game);
 void InstallMaxFpsFix(HMODULE game);
 void SetDxvkFrameLimitModule(HMODULE d3d9);
+bool IsDxvkD3d9Loaded();
 void ChooseDxvkCacheSlot();
 void InstallDxvkFrameLimit(HMODULE game);
 void InstallDxvkFullscreenStartup();
@@ -148,22 +149,24 @@ static LONG WINAPI zzSetWindowLongA(_In_ HWND hWnd, _In_ int nIndex, _In_ LONG d
 static void PreloadDXVK() {
     bool dxvk = true;
     ReadSetting({ L"Graphics", L"DXVK", Setting::Bool, &dxvk, 1 });
-    if (dxvk) {
-        if (!g_dryRun) {
-            ChooseDxvkCacheSlot();
+    wchar_t path[MAX_PATH] = L"d3d9.dll";
+    if (!dxvk) {
+        UINT length = GetSystemDirectoryW(path, MAX_PATH);
+        if (length == 0 || length + 10 >= MAX_PATH) {
+            ModsLog("dxvk: no system folder, d3d9.dll left to the client");
+            return;
         }
-        SetDxvkFrameLimitModule(LoadLibrary(L"d3d9.dll"));
-        return;
+        wcscat_s(path, L"\\d3d9.dll");
     }
-    wchar_t path[MAX_PATH];
-    UINT length = GetSystemDirectoryW(path, MAX_PATH);
-    if (length == 0 || length + 10 >= MAX_PATH) {
-        ModsLog("dxvk: no system folder, d3d9.dll left to the client");
-        return;
-    }
-    wcscat_s(path, L"\\d3d9.dll");
+    // Wine's System32 can itself provide DXVK. The cache path is read when the device is created.
     HMODULE d3d9 = LoadLibraryW(path);
-    ModsLog("dxvk: off, %ls loaded at %p", path, d3d9);
+    SetDxvkFrameLimitModule(d3d9);
+    if (!g_dryRun && IsDxvkD3d9Loaded()) {
+        ChooseDxvkCacheSlot();
+    }
+    if (!dxvk) {
+        ModsLog("dxvk: system library %ls loaded at %p", path, d3d9);
+    }
 }
 
 static void InstallGraphicsOptionsFixAndCameraFix() {

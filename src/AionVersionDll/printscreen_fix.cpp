@@ -1,4 +1,5 @@
 #include "module_load.h"
+#include "mods.h"
 
 // With the Windows 11 setting "Use the Print screen key to open screen capture", PrintScreen opens the Snipping Tool over the client on top
 // of the client's own screenshot. Windows leaves the key alone while a program holds it as a hot key, so the client window holds it while it
@@ -37,8 +38,11 @@ void UpdatePrintScreenHotKey(HWND window, bool foreground) {
 }
 
 static void CopyToClipboard(HWND window) {
+    DWORD sequence = GetClipboardSequenceNumber();
     RECT rect;
-    GetClientRect(window, &rect);
+    if (!GetClientRect(window, &rect)) {
+        return;
+    }
     MapWindowPoints(window, nullptr, (POINT*)&rect, 2);
     int width = rect.right - rect.left, height = rect.bottom - rect.top;
     if (width <= 0 || height <= 0) {
@@ -48,14 +52,13 @@ static void CopyToClipboard(HWND window) {
     HDC memory = CreateCompatibleDC(screen);
     HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
     HGDIOBJ old = SelectObject(memory, bitmap);
-    BitBlt(memory, 0, 0, width, height, screen, rect.left, rect.top, SRCCOPY);
+    BOOL captured = old && BitBlt(memory, 0, 0, width, height, screen, rect.left, rect.top, SRCCOPY);
     SelectObject(memory, old);
     DeleteDC(memory);
     ReleaseDC(nullptr, screen);
     // a null handle would be a promise to render the format later, which the client window does not keep
-    if (bitmap && OpenClipboard(window)) {
-        EmptyClipboard();
-        if (SetClipboardData(CF_BITMAP, bitmap)) {
+    if (bitmap && captured && OpenClipboard(window)) {
+        if (GetClipboardSequenceNumber() == sequence && EmptyClipboard() && SetClipboardData(CF_BITMAP, bitmap)) {
             bitmap = nullptr; // the clipboard owns it now
         }
         CloseClipboard();
@@ -78,7 +81,7 @@ bool TranslatePrintScreen(MSG* msg, bool removed) {
     }
     if (msg->message == WM_HOTKEY && msg->wParam == HOT_KEY_ID) {
         // the picture of the screenshot itself, when the screenshot fix can give it; otherwise the screen as it is now
-        if (removed && !CopyNextScreenshot()) {
+        if (removed && g_modsConfig.screenshotClipboard && !CopyNextScreenshot()) {
             CopyToClipboard(s_holder);
         }
         msg->message = WM_KEYUP;

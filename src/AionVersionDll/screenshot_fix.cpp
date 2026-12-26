@@ -13,6 +13,8 @@
 #include <vector>
 #include <detours/detours.h>
 #include <memory>
+#include <optional>
+#include <utility>
 
 #pragma comment(lib, "windowscodecs.lib")
 
@@ -35,8 +37,8 @@ enum { CLIPBOARD_OFF = 0, CLIPBOARD_PIXELS = 1, CLIPBOARD_PIXELS_AND_FILE = 2 };
 
 // set while the renderer takes a screenshot with a name from here, so that its save is the one to take over
 static bool s_ownName = false;
-// set by the PrintScreen fix for the next screenshot, whose picture goes on the clipboard too
-static bool s_copyNext = false;
+// A copy made since the key press wins, even if the worker has not started yet or could not open the clipboard for the pixels.
+static std::optional<DWORD> s_copyNext;
 // the numbers taken in each folder (screenshots, character customisation), listed once
 static std::set<int> s_taken[2];
 static bool s_listed[2];
@@ -92,12 +94,14 @@ static bool NextName(bool customize, char* name, size_t size) {
 static __int64 __fastcall zzScreenshot(void* renderer, char* name, unsigned char customize) {
     char own[MAX_PATH];
     if (name || !NextName(customize != 0, own, sizeof(own))) {
+        s_copyNext.reset();
         return real_Screenshot(renderer, name, customize);
     }
     LONGLONG started = Now();
     s_ownName = true;
     __int64 result = real_Screenshot(renderer, own, customize);
     s_ownName = false;
+    s_copyNext.reset();
     ModsLog("screenshot: %s, %.1f ms in the frame", own, MillisSince(started));
     return result;
 }
@@ -108,20 +112,24 @@ struct ScreenshotJob {
     UINT width;
     UINT height;
     std::vector<BYTE> pixels;
-    bool clipboard = false;
+    std::optional<DWORD> clipboardSequence = std::nullopt;
 };
 
 /// One change of the clipboard under a message-only window of this thread, which owns it: a clipboard opened by a thread without a window
-/// has no owner, and what it puts there would not outlive the call. Replacing drops what was there before; otherwise the change is only
-/// made while the clipboard still holds what this thread put there, as its sequence number says, and that number is kept for the next change.
+/// has no owner. Check the sequence under the clipboard lock both when replacing the contents and when adding the JPEG.
 static bool ChangeClipboard(UINT format, HGLOBAL data, bool replace, DWORD& sequence) {
     bool done = false;
     HWND owner = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
     if (owner && OpenClipboard(owner)) {
-        done = (replace ? EmptyClipboard() : GetClipboardSequenceNumber() == sequence) && SetClipboardData(format, data) != nullptr;
+        done = GetClipboardSequenceNumber() == sequence && (!replace || EmptyClipboard()) && SetClipboardData(format, data) != nullptr;
         CloseClipboard();
-        // closing can count as a change of its own
-        sequence = GetClipboardSequenceNumber();
+        // Closing can advance the sequence too. Never adopt another program's sequence if it got there first.
+        if (done) {
+            DWORD current = GetClipboardSequenceNumber();
+            if (GetClipboardOwner() == owner) {
+                sequence = current;
+            }
+        }
     }
     if (owner) {
         DestroyWindow(owner);
@@ -168,8 +176,7 @@ static bool CopyToClipboard(const ScreenshotJob& job, DWORD& sequence) {
 }
 
 /// Puts the saved file on the clipboard as a copied file (CF_HDROP) beside the picture: a program that sends files, such as a chat, then
-/// takes the JPEG as it was written instead of encoding the pixels again, and one that pastes pictures takes the DIB. Without the picture the
-/// file replaces what was there; beside it, only while nothing else has been copied since, such as the next screenshot.
+/// takes the JPEG as it was written instead of encoding the pixels again, and one that pastes pictures takes the DIB.
 static bool CopyFileToClipboard(const std::string& file, bool replace, DWORD& sequence) {
     std::wstring path(file.begin(), file.end());
     wchar_t full[MAX_PATH];
@@ -267,9 +274,9 @@ static DWORD WINAPI WriteScreenshot(LPVOID parameter) {
     std::unique_ptr<ScreenshotJob> job((ScreenshotJob*)parameter);
     LONGLONG started = Now();
     HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    int clipboard = job->clipboard ? g_modsConfig.screenshotClipboard : 0;
+    int clipboard = job->clipboardSequence ? g_modsConfig.screenshotClipboard : 0;
     // the raw pixels go first: a copy of the frame and no encoding, so that a paste right after the key already has the picture
-    DWORD sequence = 0;
+    DWORD sequence = job->clipboardSequence.value_or(0);
     bool copied = clipboard != 0 && CopyToClipboard(*job, sequence);
     DWORD clipError = copied ? 0 : GetLastError();
     char suffix[24];
@@ -342,15 +349,13 @@ static HRESULT WINAPI zzSaveSurface(const char* file, int format, IDirect3DSurfa
     }
     std::unique_ptr<ScreenshotJob> job = CopyBackBuffer(surface, file);
     if (job) {
-        job->clipboard = s_copyNext;
-        s_copyNext = false;
+        job->clipboardSequence = std::exchange(s_copyNext, std::nullopt);
     }
     HANDLE thread = job ? CreateThread(nullptr, 0, WriteScreenshot, job.get(), 0, nullptr) : nullptr;
     if (thread) {
         (void)job.release(); // the thread owns it now
     } else {
         job.reset();
-        s_copyNext = false;
         ModsLog("screenshot: %s saved in the frame, the image could not be copied", file);
         return real_SaveSurface(file, format, surface, palette, rect);
     }
@@ -362,7 +367,7 @@ bool CopyNextScreenshot() {
     if (!real_Screenshot || !real_SaveSurface) {
         return false;
     }
-    s_copyNext = true;
+    s_copyNext = GetClipboardSequenceNumber();
     return true;
 }
 
