@@ -130,6 +130,8 @@ The other keys of `[Debug]` measure the client and write to `version.log` as wel
 ## Building
 This project depends on [MS Detours](https://github.com/Microsoft/Detours), [libdeflate](https://github.com/ebiggers/libdeflate), [mimalloc](https://github.com/microsoft/mimalloc) and [pugixml](https://pugixml.org), which [vcpkg](https://vcpkg.io) fetches and builds as static libraries on the first build, as listed in `vcpkg.json`. Visual Studio 2026 includes vcpkg, so the project builds straight away; another vcpkg is used when `VCPKG_ROOT` points to it. The build copies `mods.ini` next to `version.dll`. The triplet in `triplets` builds mimalloc with `MI_USE_RTLGENRANDOM`, as its default seed, `BCryptGenRandom`, hangs the client on Windows 7.
 
+Pushing a version tag (`v*`) builds the project on GitHub and attaches `version-dll.zip` and `version.pdb` to the release of that name.
+
 ## Installation
 1. Copy `version.dll` to the `bin64` folder within the game root directory.
 2. **Optional:** If you want to enable any mods, copy `mods.ini` to the `bin64` folder and edit the file.

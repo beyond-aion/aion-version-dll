@@ -1,0 +1,37 @@
+# Builds version.dll when a version tag is pushed (git tag v3.0.0 && git push origin v3.0.0) and attaches it to a GitHub
+# release of that name: version-dll.zip to install, version.pdb to read crash reports of this very build.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    # The project needs the v145 toolset and the vcpkg of Visual Studio 2026.
+    runs-on: windows-2025-vs2026
+    steps:
+      - uses: actions/checkout@v7
+      - uses: microsoft/setup-msbuild@v3
+      - name: Build
+        run: msbuild src\AionVersionDll.sln /t:AionVersionDll /p:Configuration=Release /p:Platform=x64 /v:minimal
+      - name: Pack
+        run: |
+          New-Item -ItemType Directory dist, package\bin64 | Out-Null
+          Copy-Item src\x64\Release\version.dll, mods.ini package\bin64
+          Copy-Item LICENSE, THIRD-PARTY-NOTICES.txt package
+          Compress-Archive package\* dist\version-dll.zip
+          Copy-Item src\x64\Release\version.pdb dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: version-dll
+          path: dist/*
+      - uses: softprops/action-gh-release@v3
+        if: github.ref_type == 'tag'
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
