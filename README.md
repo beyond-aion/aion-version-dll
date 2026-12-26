@@ -164,7 +164,7 @@ d3d9.deferSurfaceCreation = True
 You can check the DXVK documentation for more info about all possible config values.
 
 ## License
-Copyright (c) 2024-2026 Beyond Aion and contributors
+Copyright (c) 2019-2026 Beyond Aion and contributors
 
 GPL-3.0 with an additional permission to combine the DLL with the Aion game client and to distribute both together, see [LICENSE](LICENSE) and the permission below. Parts by others keep their own notices, listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Releases up to v2.0.2 were published under the MIT License.
 

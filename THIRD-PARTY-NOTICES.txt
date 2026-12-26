@@ -1,4 +1,4 @@
-Copyright (c) 2024-2026 Beyond Aion and contributors
+Copyright (c) 2019-2026 Beyond Aion and contributors
 
 Aion-Version-Dll as a whole is licensed under the GNU General Public License v3.0, see LICENSE, with this exception:
 
