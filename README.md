@@ -160,3 +160,6 @@ d3d9.deferSurfaceCreation = True
 # d3d9.cachedWriteOnlyBuffers = True
 ```
 You can check the DXVK documentation for more info about all possible config values.
+
+## License
+GPL-3.0, see [LICENSE](LICENSE). Parts by others keep their own notices, listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). Releases up to v2.0.2 were published under the MIT License.

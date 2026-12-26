@@ -197,6 +197,7 @@
   <ItemGroup>
     <None Include="..\..\.gitignore" />
     <None Include="..\..\LICENSE" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" />
     <None Include="..\..\README.md" />
     <None Include="..\..\mods.ini" />
     <None Include="..\..\vcpkg.json" />
