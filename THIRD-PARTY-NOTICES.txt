@@ -1,4 +1,9 @@
-Aion-Version-Dll as a whole is licensed under the GNU General Public License v3.0, see LICENSE.
+Aion-Version-Dll as a whole is licensed under the GNU General Public License v3.0, see LICENSE, with this exception:
+
+  Additional permission under GNU GPL version 3 section 7: if you modify this Program, or any covered work, by linking
+  or combining it with the Aion game client (any version, original or modified), the licensors of this Program grant
+  you additional permission to convey the resulting work. The Corresponding Source for such a combination need not
+  include the source code of the game client, but must include that of this Program and of your changes to it.
 
 It started as a fork of https://github.com/zzsort/Aion-Version-Dll and contains or links the following works,
 which their authors published under the MIT License. Their notices stay in force for those parts:
